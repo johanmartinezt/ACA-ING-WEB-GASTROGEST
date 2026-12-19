@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { api } from './api';
 import Sidebar from './components/layout/Sidebar';
 import Topbar from './components/layout/Topbar';
 import Dashboard from './features/dashboard/DashboardPage';
@@ -8,7 +9,6 @@ import TasksPage, { TaskModal } from './features/tasks/TasksPage';
 import MenuPage from './features/menu/MenuPage';
 
 function App() {
-  // Estado temporal en memoria: la API local y la persistencia se incorporarán después.
   const [reservations, setReservations] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [activePage, setActivePage] = useState('inicio');
@@ -19,24 +19,40 @@ function App() {
 
   const notify = (message) => { setToast(message); window.setTimeout(() => setToast(''), 2600); };
   const goTo = (page) => { setActivePage(page); setMobileNavOpen(false); };
-  const saveReservation = (value) => {
-    const collision = reservations.some((item) => item.id !== value.id && item.status !== 'Cancelada' && item.type === value.type && item.resource === value.resource && item.date === value.date && item.time === value.time);
-    if (collision) return 'Ya existe una reserva activa para este recurso en esa fecha y hora.';
-    if (value.id) setReservations((items) => items.map((item) => item.id === value.id ? value : item));
-    else setReservations((items) => [{ ...value, id: String(Date.now()) }, ...items]);
-    setReservationModal(null);
-    notify(value.id ? 'Reserva actualizada' : 'Reserva guardada');
-    return '';
+  const refresh = async () => {
+    const [nextReservations, nextTasks] = await Promise.all([api.reservations(), api.tasks()]);
+    setReservations(nextReservations);
+    setTasks(nextTasks);
   };
-  const cancelReservation = (id) => { setReservations((items) => items.map((item) => item.id === id ? { ...item, status: 'Cancelada' } : item)); notify('Reserva cancelada'); };
-  const saveTask = (value) => {
-    if (value.id) setTasks((items) => items.map((item) => item.id === value.id ? value : item));
-    else setTasks((items) => [{ ...value, id: String(Date.now()), status: 'Pendiente' }, ...items]);
-    setTaskModal(null);
-    notify(value.id ? 'Tarea actualizada' : 'Tarea creada');
+  useEffect(() => { refresh().catch((error) => notify(error.message)); }, []);
+  const saveReservation = async (value) => {
+    try {
+      await api.saveReservation(value);
+      await refresh();
+      setReservationModal(null);
+      notify(value.id ? 'Reserva actualizada' : 'Reserva guardada');
+      return '';
+    } catch (error) { return error.message; }
   };
-  const updateTaskStatus = (id, status) => setTasks((items) => items.map((item) => item.id === id ? { ...item, status } : item));
-  const deleteTask = (id) => { setTasks((items) => items.filter((item) => item.id !== id)); notify('Tarea eliminada'); };
+  const cancelReservation = async (id) => {
+    try { await api.cancelReservation(id); await refresh(); notify('Reserva cancelada'); }
+    catch (error) { notify(error.message); }
+  };
+  const saveTask = async (value) => {
+    try { await api.saveTask(value); await refresh(); setTaskModal(null); notify(value.id ? 'Tarea actualizada' : 'Tarea creada'); return ''; }
+    catch (error) { return error.message; }
+  };
+  const updateTaskStatus = async (id, status) => {
+    const task = tasks.find((item) => item.id === id);
+    if (task) {
+      try { await api.saveTask({ ...task, status }); await refresh(); }
+      catch (error) { notify(error.message); }
+    }
+  };
+  const deleteTask = async (id) => {
+    try { await api.deleteTask(id); await refresh(); notify('Tarea eliminada'); }
+    catch (error) { notify(error.message); }
+  };
 
   return <div className="app-shell">
     <Sidebar activePage={activePage} tasks={tasks} mobileNavOpen={mobileNavOpen} onNavigate={goTo} onClose={() => setMobileNavOpen(false)} />
@@ -50,7 +66,7 @@ function App() {
       </main>
     </div>
     {reservationModal && <ReservationModal value={reservationModal} onClose={() => setReservationModal(null)} onSave={saveReservation} />}
-    {taskModal && <TaskModal value={taskModal} reservations={reservations.filter((item) => item.status !== 'Cancelada')} onClose={() => setTaskModal(null)} onSave={saveTask} />}
+    {taskModal && <TaskModal value={taskModal} reservations={reservations.filter((item) => item.status !== 'Cancelada' || item.id === taskModal.reservationId)} onClose={() => setTaskModal(null)} onSave={saveTask} />}
     {toast && <div className="toast" role="status">{toast}</div>}
   </div>;
 }

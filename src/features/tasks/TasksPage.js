@@ -14,12 +14,13 @@ function TasksPage({ tasks, reservations, onNew, onEdit, onStatus, onDelete }) {
   </>;
 }
 function TaskModal({ value, reservations, onClose, onSave }) {
-  const [form, setForm] = useState({ ...value }); const update = (key, val) => setForm((current) => ({ ...current, [key]: val }));
-  return <Modal title={form.id ? 'Editar tarea' : 'Nueva tarea'} subtitle="Asigna un preparativo a una reserva." onClose={onClose}><form className="form-grid" onSubmit={(e) => { e.preventDefault(); onSave(form); }}>
+  const [form, setForm] = useState({ ...value }); const [error, setError] = useState(''); const update = (key, val) => setForm((current) => ({ ...current, [key]: val }));
+  return <Modal title={form.id ? 'Editar tarea' : 'Nueva tarea'} subtitle="Asigna un preparativo a una reserva." onClose={onClose}><form className="form-grid" onSubmit={async (e) => { e.preventDefault(); setError(await onSave(form)); }}>
     <Field label="Reserva asociada" wide required><select required value={form.reservationId} onChange={(e) => update('reservationId', e.target.value)}><option value="">Selecciona una reserva</option>{reservations.map((item) => <option value={item.id} key={item.id}>{formatDate(item.date)} · {item.name} · {item.type}</option>)}</select></Field>
     <Field label="Tarea" wide required><input required value={form.title} onChange={(e) => update('title', e.target.value)} placeholder="Ej. Preparar las mesas" /></Field>
-    <Field label="Responsable" wide><input value={form.responsible} onChange={(e) => update('responsible', e.target.value)} placeholder="Nombre de quien la realizará" /></Field>
+    <Field label="Responsable" wide required><input required value={form.responsible} onChange={(e) => update('responsible', e.target.value)} placeholder="Nombre de quien la realizará" /></Field>
     {form.id && <Field label="Estado"><select value={form.status} onChange={(e) => update('status', e.target.value)}><option>Pendiente</option><option>En proceso</option><option>Completada</option></select></Field>}
+    {error && <div className="form-error form-span" role="alert">{error}</div>}
     <div className="modal-actions form-span"><button type="button" className="button button-quiet" onClick={onClose}>Cancelar</button><button type="submit" className="button button-primary">Guardar tarea</button></div>
   </form></Modal>;
 }

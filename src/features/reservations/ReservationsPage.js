@@ -23,7 +23,7 @@ function ReservationModal({ value, onClose, onSave }) {
   const update = (key, val) => setForm((current) => ({ ...current, [key]: val }));
   const changeType = (next) => setForm((current) => ({ ...current, type: next, resource: next === 'Mesa' ? TABLES[0] : 'Salón de eventos', decorations: next === 'Mesa' ? [] : current.decorations }));
   const toggleDecoration = (option) => update('decorations', form.decorations.includes(option) ? form.decorations.filter((item) => item !== option) : [...form.decorations, option]);
-  const submit = (event) => { event.preventDefault(); const issue = onSave(form); setError(issue); };
+  const submit = async (event) => { event.preventDefault(); const issue = await onSave(form); setError(issue); };
   return <Modal title={form.id ? 'Editar reserva' : 'Nueva reserva'} subtitle="Completa los datos para organizar la atención." onClose={onClose}>
     <form onSubmit={submit} className="form-grid">
       <Field label="Nombre del cliente" required><input required value={form.name} onChange={(e) => update('name', e.target.value)} placeholder="Nombre y apellido" /></Field>

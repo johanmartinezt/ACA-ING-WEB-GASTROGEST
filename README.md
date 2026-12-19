@@ -1,6 +1,6 @@
 # GastroGest
 
-Base React para gestionar reservas de mesas y del salón de eventos, además de las tareas operativas asociadas.
+Aplicación React y Express para gestionar reservas de mesas y del salón de eventos, además de las tareas operativas asociadas. Los datos se guardan en MySQL local.
 
 ## Estructura
 
@@ -8,6 +8,7 @@ Base React para gestionar reservas de mesas y del salón de eventos, además de 
 APP WEB/
 ├── backend/
 │   ├── package.json
+│   ├── .env.example
 │   └── src/
 │       ├── app.js
 │       ├── server.js
@@ -30,21 +31,24 @@ APP WEB/
 │   │   ├── menu/
 │   │   ├── reservations/
 │   │   └── tasks/
-│   ├── data/             # opciones locales, sin registros de ejemplo
-│   ├── services/         # futura conexión a la API local
+│   ├── api.js            # cliente de la API local
 │   ├── styles/
 │   ├── App.js
 │   └── index.js
 └── package.json
 ```
 
-## Inicio del frontend
+## Inicio local
 
-1. Instala las dependencias en la raíz con `npm install`.
-2. Ejecuta `npm start`.
+1. Inicia MySQL y ejecuta [`backend/src/database/schema.sql`](backend/src/database/schema.sql) en MySQL Workbench.
+2. En `backend`, ejecuta `npm install`. Copia `.env.example` a `.env` y escribe la contraseña local de MySQL en `DB_PASSWORD`.
+3. En `backend`, ejecuta `npm run dev`.
+4. En otra terminal, desde la raíz del proyecto, ejecuta `npm install` y `npm start`.
 
-El frontend no tiene llamadas a APIs, base de datos ni servicios externos. Las reservas y tareas viven temporalmente en memoria y se reinician al recargar la página. El backend está organizado como espacio de trabajo, pero sus rutas y conexión local se construirán después.
-
-Para iniciar el backend local, abre otra terminal, entra a `backend`, ejecuta `npm install` y luego `npm run dev`. Por ahora solo expone `GET /api/health`; las rutas de reservas y tareas y la conexión a la base de datos se construirán después.
+La interfaz usa `/api` mediante el proxy de React hacia `http://localhost:4000`. Las reservas y tareas permanecen en MySQL al recargar la página. La contraseña local se guarda en `backend/.env`, excluido de Git. El catálogo del menú permanece estático.
 
 No se incluyen productos, reservas, tareas ni otros datos de demostración.
+
+## Modelo de datos
+
+El diseño de las cinco tablas, el diagrama entidad relación y la correspondencia con los requisitos están en [`docs/modelo_datos.md`](docs/modelo_datos.md). Las rutas y una prueba de integración local están documentadas en [`backend/README.md`](backend/README.md).
