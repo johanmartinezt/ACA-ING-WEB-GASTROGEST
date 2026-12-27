@@ -1,5 +1,3 @@
--- GastroGest. Modelo local para MySQL Server 8.0.16 o superior.
--- Ejecutar en MySQL Workbench. No borra bases ni tablas existentes.
 CREATE DATABASE IF NOT EXISTS gastrogest
   CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE gastrogest;
@@ -24,7 +22,6 @@ CREATE TABLE IF NOT EXISTS reservations (
   status ENUM('Pendiente', 'Confirmada', 'Cancelada', 'Completada') NOT NULL DEFAULT 'Pendiente',
   notes VARCHAR(1000) NOT NULL DEFAULT '',
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  -- NULL permite conservar varias reservas canceladas del mismo horario.
   active_slot TINYINT GENERATED ALWAYS AS
     (CASE WHEN status <> 'Cancelada' THEN 1 ELSE NULL END) STORED,
   PRIMARY KEY (id),
@@ -66,3 +63,18 @@ CREATE TABLE IF NOT EXISTS reservation_decorations (
   CONSTRAINT fk_rd_reservation FOREIGN KEY (reservation_id) REFERENCES reservations(id) ON DELETE CASCADE,
   CONSTRAINT fk_rd_decoration FOREIGN KEY (decoration_id) REFERENCES decorations(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB;
+
+INSERT IGNORE INTO spaces (name, type) VALUES
+  ('Mesa 1', 'Mesa'),
+  ('Mesa 2', 'Mesa'),
+  ('Mesa 3', 'Mesa'),
+  ('Mesa 4', 'Mesa'),
+  ('Mesa 5', 'Mesa'),
+  ('Mesa 6', 'Mesa'),
+  ('Salón de eventos', 'Salón de eventos');
+
+INSERT IGNORE INTO decorations (name) VALUES
+  ('Globos'),
+  ('Flores'),
+  ('Luces'),
+  ('Mantel especial');

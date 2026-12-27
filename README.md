@@ -40,7 +40,7 @@ APP WEB/
 
 ## Inicio local
 
-1. Inicia MySQL y ejecuta [`backend/src/database/schema.sql`](backend/src/database/schema.sql) en MySQL Workbench.
+1. Inicia MySQL y ejecuta [`backend/src/database/schema.sql`](backend/src/database/schema.sql) en MySQL Workbench. Esto crea las tablas y los catálogos necesarios de mesas, salón y decoraciones.
 2. En `backend`, ejecuta `npm install`. Copia `.env.example` a `.env` y escribe la contraseña local de MySQL en `DB_PASSWORD`.
 3. En `backend`, ejecuta `npm run dev`.
 4. En otra terminal, desde la raíz del proyecto, ejecuta `npm install` y `npm start`.
