@@ -1,45 +1,310 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { api } from '../../api';
 import Icon from '../../components/ui/Icon';
 import { PageHeading, EmptyState, StatusBadge, formatDate, Field, Modal } from '../../components/ui/Shared';
-import { DECOR_OPTIONS, TABLES } from './options';
+import { DECOR_OPTIONS, todayBusinessDate } from './options';
 
-function ReservationsPage({ reservations, onNew, onEdit, onCancel }) {
-  const [query, setQuery] = useState(''); const [type, setType] = useState('Todos'); const [status, setStatus] = useState('Todos');
-  const filtered = useMemo(() => reservations.filter((item) => `${item.name} ${item.resource}`.toLowerCase().includes(query.toLowerCase()) && (type === 'Todos' || item.type === type) && (status === 'Todos' || item.status === status)), [reservations, query, type, status]);
+function ReservationsPage({ reservations, user, onNew, onDetail, onEdit, onCancel }) {
+  const [query, setQuery] = useState('');
+  const [date, setDate] = useState('');
+  const [type, setType] = useState('Todos');
+  const [status, setStatus] = useState('Todos');
+
+  const clearFilters = () => {
+  setQuery('');
+  setDate('');
+  setType('Todos');
+  setStatus('Todos');
+};
+
+  const filtered = useMemo(() => reservations.filter((item) => {
+    const matchesText = `${item.name} ${item.resource}`.toLowerCase().includes(query.toLowerCase());
+    return matchesText && (!date || item.date === date) &&
+      (type === 'Todos' || item.type === type) &&
+      (status === 'Todos' || item.status === status);
+  }), [reservations, query, date, type, status]);
+
+const canEdit = (item) => user.role !== 'cliente' || item.clientCanEdit;
+  const canCancel = (item) => item.status !== 'Cancelada' && (user.role !== 'cliente' || !['Completada', 'No asistió'].includes(item.status));
+
   return <>
-    <PageHeading eyebrow="GESTIÓN" title="Reservas" description="Consulta y organiza las reservas de mesas y eventos." action={<button className="button button-primary" onClick={onNew}><Icon name="plus" size={18} />Nueva reserva</button>} />
-    <section className="panel table-panel"><div className="filter-row"><label className="search-field"><Icon name="search" size={18} /><input aria-label="Buscar reserva" placeholder="Buscar por cliente o espacio" value={query} onChange={(e) => setQuery(e.target.value)} /></label><select aria-label="Filtrar por tipo" value={type} onChange={(e) => setType(e.target.value)}><option>Todos</option><option>Mesa</option><option>Salón de eventos</option></select><select aria-label="Filtrar por estado" value={status} onChange={(e) => setStatus(e.target.value)}><option>Todos</option><option>Pendiente</option><option>Confirmada</option><option>Cancelada</option><option>Completada</option></select></div>
-      {filtered.length === 0 ? <EmptyState icon="calendar" title={reservations.length ? 'No encontramos reservas' : 'Aún no hay reservas'} description={reservations.length ? 'Prueba cambiar los filtros de búsqueda.' : 'Crea la primera reserva para empezar a organizar la agenda.'} action={!reservations.length && <button className="button button-secondary" onClick={onNew}><Icon name="plus" size={16} />Crear reserva</button>} /> : <div className="table-scroll"><table><thead><tr><th>Cliente</th><th>Fecha y hora</th><th>Tipo / espacio</th><th>Personas</th><th>Estado</th><th aria-label="Acciones" /></tr></thead><tbody>{filtered.map((item) => <tr key={item.id}><td><strong>{item.name}</strong><span className="cell-subtext">{item.phone}</span></td><td>{formatDate(item.date)}<span className="cell-subtext">{item.time}</span></td><td>{item.type}<span className="cell-subtext">{item.resource}</span></td><td>{item.guests}</td><td><StatusBadge status={item.status} /></td><td><div className="row-actions"><button className="icon-button small" aria-label="Editar reserva" onClick={() => onEdit(item)}><Icon name="edit" size={16} /></button>{item.status !== 'Cancelada' && <button className="icon-button small danger" aria-label="Cancelar reserva" onClick={() => onCancel(item.id)}><Icon name="close" size={16} /></button>}</div></td></tr>)}</tbody></table></div>}
+    <PageHeading
+      eyebrow="GESTIÓN"
+      title={user.role === 'cliente' ? 'Mis reservas' : 'Reservas'}
+      description="Consulta y organiza las reservas de mesas y eventos."
+      action={<button className="button button-primary" onClick={onNew}><Icon name="plus" size={18} />Nueva reserva</button>}
+    />
+    <section className="panel table-panel">
+      <div className="filter-row">
+        <label className="search-field">
+          <Icon name="search" size={18} />
+          <input aria-label="Buscar reserva" placeholder="Buscar por cliente o espacio" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </label>
+        <input aria-label="Filtrar por fecha" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+        <select aria-label="Filtrar por tipo" value={type} onChange={(event) => setType(event.target.value)}>
+          <option>Todos</option><option>Mesa</option><option>Salón de eventos</option>
+        </select>
+        <select aria-label="Filtrar por estado" value={status} onChange={(event) => setStatus(event.target.value)}>
+          <option>Todos</option><option>Pendiente</option><option>Confirmada</option><option>Cancelada</option><option>Completada</option><option>No asistió</option>
+        </select>
+        <button type="button" className="button button-quiet" onClick={clearFilters}> Limpiar filtros </button>
+      </div>
+
+
+      {filtered.length === 0 ? <EmptyState
+        icon="calendar"
+        title={reservations.length ? 'No encontramos reservas' : 'Aún no hay reservas'}
+        description={reservations.length ? 'Prueba cambiar los filtros de búsqueda.' : 'Crea la primera reserva para empezar a organizar la agenda.'}
+        action={!reservations.length && <button className="button button-secondary" onClick={onNew}><Icon name="plus" size={16} />Crear reserva</button>}
+      /> : <div className="table-scroll">
+        <table>
+          <thead><tr><th>Cliente</th><th>Fecha y hora</th><th>Tipo / espacio</th><th>Personas</th><th>Estado</th><th aria-label="Acciones" /></tr></thead>
+          <tbody>{filtered.map((item) => <tr key={item.id}>
+            <td><strong>{item.name}</strong><span className="cell-subtext">{item.phone}</span></td>
+            <td>{formatDate(item.date)}<span className="cell-subtext">{item.time}</span>{user.role === 'cliente' && item.clientEditUntil && (<span className="cell-subtext">{item.clientCanEdit ? 'Editable hasta' : 'Plazo vencido'}{' '}{formatDate(item.clientEditUntil)}</span>)}</td>
+            <td>{item.type}<span className="cell-subtext">{item.resource}</span></td>
+            <td>{item.guests}</td>
+            <td><StatusBadge status={item.status} /></td>
+            <td><div className="row-actions">
+              <button className="icon-button small" aria-label="Ver detalle de reserva" onClick={() => onDetail(item.id)}><Icon name="search" size={16} /></button>
+              {canEdit(item) && <button className="icon-button small" aria-label="Editar reserva" onClick={() => onEdit(item)}><Icon name="edit" size={16} /></button>}
+              {canCancel(item) && <button className="icon-button small danger" aria-label="Cancelar reserva" onClick={() => onCancel(item.id)}><Icon name="close" size={16} /></button>}
+            </div></td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
       <div className="table-footnote">{filtered.length} {filtered.length === 1 ? 'reserva' : 'reservas'}</div>
     </section>
   </>;
 }
-function ReservationRow({ item }) { return <div className="agenda-row"><div className="agenda-time">{item.time}</div><div className="agenda-marker" /><div className="agenda-main"><strong>{item.name}</strong><span>{item.type} · {item.resource} · {item.guests} personas</span></div><StatusBadge status={item.status} /></div>; }
 
-export default ReservationsPage;
+function ReservationModal({ value, user, onClose, onSave }) {
+  const [form, setForm] = useState({ ...value });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [availableTables, setAvailableTables] = useState([]);
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState('');
 
-function ReservationModal({ value, onClose, onSave }) {
-  const [form, setForm] = useState({ ...value }); const [error, setError] = useState('');
-  const update = (key, val) => setForm((current) => ({ ...current, [key]: val }));
-  const changeType = (next) => setForm((current) => ({ ...current, type: next, resource: next === 'Mesa' ? TABLES[0] : 'Salón de eventos', decorations: next === 'Mesa' ? [] : current.decorations }));
-  const toggleDecoration = (option) => update('decorations', form.decorations.includes(option) ? form.decorations.filter((item) => item !== option) : [...form.decorations, option]);
-  const submit = async (event) => { event.preventDefault(); const issue = await onSave(form); setError(issue); };
+  const selectedTable = availableTables.find(
+    (table) => table.name === form.resource,
+  );
+
+
+  useEffect(() => {
+  let ignoreResponse = false;
+
+  if (form.type !== 'Mesa') {
+    setAvailableTables([]);
+    setAvailabilityError('');
+    setAvailabilityLoading(false);
+    return () => {
+      ignoreResponse = true;
+    };
+  }
+
+  if (!form.date || !form.time) {
+    setAvailableTables([]);
+    setAvailabilityError('');
+    setAvailabilityLoading(false);
+    setForm((current) => current.resource || current.decorations.length
+      ? { ...current, resource: '', decorations: [] }
+      : current);
+    return () => {
+      ignoreResponse = true;
+    };
+  }
+
+  setAvailableTables([]);
+  setAvailabilityError('');
+  setAvailabilityLoading(true);
+
+  api.reservationAvailability(form.date, form.time, form.id)
+    .then((tables) => {
+      if (ignoreResponse) return;
+
+      setAvailableTables(tables);
+      setForm((current) => {
+        const selected = tables.find((table) => table.name === current.resource) ||
+          tables[0];
+
+        return {
+          ...current,
+          resource: selected?.name || '',
+          decorations: selected?.allowsAdditionalDecor
+            ? current.decorations
+            : [],
+        };
+      });
+    })
+    .catch((error) => {
+      if (ignoreResponse) return;
+
+      setAvailableTables([]);
+      setAvailabilityError(error.message);
+      setForm((current) => ({
+        ...current,
+        resource: '',
+        decorations: [],
+      }));
+    })
+    .finally(() => {
+      if (!ignoreResponse) setAvailabilityLoading(false);
+    });
+
+  return () => {
+    ignoreResponse = true;
+  };
+}, [form.date, form.time, form.type, form.id]);
+
+  const isClient = user.role === 'cliente';
+  const businessToday = todayBusinessDate();
+  const minReservationDate =
+  form.id && form.date < businessToday ? form.date : businessToday;
+  const update = (key, next) => setForm((current) => ({ ...current, [key]: next }));
+
+  const changeType = (next) => setForm((current) => ({
+    ...current,
+    type: next,
+    resource: next === 'Mesa' ? '' : 'Salón de eventos',
+    decorations: next === 'Mesa' ? [] : current.decorations,
+  }));
+
+  const toggleDecoration = (option) => update('decorations', form.decorations.includes(option)
+    ? form.decorations.filter((item) => item !== option)
+    : [...form.decorations, option]);
+
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError(await onSave(form));
+    setBusy(false);
+  }
+
+  let availabilityMessage = 'No hay mesas disponibles para esa fecha y hora.';
+
+if (!form.date || !form.time) {
+  availabilityMessage = 'Selecciona fecha y hora para consultar las mesas.';
+} else if (availabilityLoading) {
+  availabilityMessage = 'Consultando disponibilidad...';
+} else if (selectedTable) {
+  availabilityMessage =
+    `Capacidad: ${selectedTable.capacity} personas. ` +
+    `Ubicación: ${selectedTable.locationDescription}.`;
+}
+
   return <Modal title={form.id ? 'Editar reserva' : 'Nueva reserva'} subtitle="Completa los datos para organizar la atención." onClose={onClose}>
     <form onSubmit={submit} className="form-grid">
-      <Field label="Nombre del cliente" required><input required value={form.name} onChange={(e) => update('name', e.target.value)} placeholder="Nombre y apellido" /></Field>
-      <Field label="Teléfono de contacto" required><input required type="tel" value={form.phone} onChange={(e) => update('phone', e.target.value)} placeholder="Número de contacto" /></Field>
-      <Field label="Tipo de reserva" required><select value={form.type} onChange={(e) => changeType(e.target.value)}><option>Mesa</option><option>Salón de eventos</option></select></Field>
-      <Field label={form.type === 'Mesa' ? 'Mesa' : 'Espacio'} required><select value={form.resource} onChange={(e) => update('resource', e.target.value)}>{(form.type === 'Mesa' ? TABLES : ['Salón de eventos']).map((resource) => <option key={resource}>{resource}</option>)}</select></Field>
-      <Field label="Fecha" required><input required type="date" min={new Date().toISOString().slice(0, 10)} value={form.date} onChange={(e) => update('date', e.target.value)} /></Field>
-      <Field label="Hora" required><input required type="time" value={form.time} onChange={(e) => update('time', e.target.value)} /></Field>
-      <Field label="Número de personas" required><input required type="number" min="1" step="1" value={form.guests} onChange={(e) => update('guests', e.target.value)} placeholder="Ej. 4" /></Field>
-      <Field label="Estado"><select value={form.status} onChange={(e) => update('status', e.target.value)}><option>Pendiente</option><option>Confirmada</option><option>Cancelada</option><option>Completada</option></select></Field>
-      {form.type === 'Salón de eventos' && <div className="form-span"><span className="field-label">Decoración solicitada</span><div className="check-options">{DECOR_OPTIONS.map((option) => <label className="check-option" key={option}><input type="checkbox" checked={form.decorations.includes(option)} onChange={() => toggleDecoration(option)} />{option}</label>)}</div></div>}
-      <Field label="Notas adicionales" wide><textarea rows="3" value={form.notes} onChange={(e) => update('notes', e.target.value)} placeholder="Detalles útiles para el equipo (opcional)" /></Field>
+
+      <Field label="Nombre del cliente" required><input required readOnly={isClient} value={form.name} onChange={(event) => update('name', event.target.value)} placeholder="Nombre y apellido" /></Field>
+      <Field label="Teléfono de contacto" required><input required readOnly={isClient} type="tel" value={form.phone} onChange={(event) => update('phone', event.target.value)} placeholder="Número de contacto" /></Field>
+      <Field label="Tipo de reserva" required><select value={form.type} onChange={(event) => changeType(event.target.value)}><option>Mesa</option><option>Salón de eventos</option></select></Field>
+     <Field label={form.type === 'Mesa' ? 'Mesa disponible' : 'Espacio'} required>
+        <select
+          required
+          value={form.resource}
+          disabled={form.type === 'Mesa' && (
+            availabilityLoading ||
+            !form.date ||
+            !form.time ||
+            Boolean(availabilityError) ||
+            availableTables.length === 0
+          )}
+          onChange={(event) => {
+            const resource = event.target.value;
+            const table = availableTables.find((item) => item.name === resource);
+
+            setForm((current) => ({
+              ...current,
+              resource,
+              decorations: table?.allowsAdditionalDecor
+                ? current.decorations
+                : [],
+            }));
+          }}
+        >
+          {form.type === 'Mesa' ? (
+            <>
+              <option value="">Selecciona una mesa</option>
+              {availableTables.map((table) => (
+                <option key={table.id} value={table.name}>
+                  {table.name} · máximo {table.capacity}
+                </option>
+              ))}
+            </>
+          ) : (
+            <option value="Salón de eventos">Salón de eventos</option>
+          )}
+        </select>
+
+        {form.type === 'Mesa' && (
+          availabilityError ? (
+            <span className="form-error" role="alert">{availabilityError}</span>
+          ) : (
+            <span className="cell-subtext">{availabilityMessage}</span>
+          )
+        )}
+      </Field>
+      <Field label="Fecha" required><input required type="date" min={minReservationDate} value={form.date} onChange={(event) => update('date', event.target.value)} /></Field>
+      <Field label="Hora" required><input required type="time" value={form.time} onChange={(event) => update('time', event.target.value)} /></Field>
+      <Field label="Número de personas" required><input required type="number" min="1" max={form.type === 'Mesa' ? selectedTable?.capacity : undefined} step="1" value={form.guests} onChange={(event) => update('guests', event.target.value)} placeholder="Ej. 4"/>
+      </Field>
+      {!isClient && (
+        <Field label="Estado">
+          <select
+            value={form.status}
+            onChange={(event) => update('status', event.target.value)}
+          >
+            {form.status !== 'No asistió' && (
+              <>
+                <option>Pendiente</option>
+                <option>Confirmada</option>
+              </>
+            )}
+            <option>Cancelada</option>
+            <option>Completada</option>
+            {form.status === 'No asistió' && <option>No asistió</option>}
+          </select>
+        </Field>
+      )}
+      {(
+        form.type === 'Salón de eventos' ||
+        selectedTable?.allowsAdditionalDecor
+      ) && (
+        <div className="form-span">
+          <span className="field-label">Decoración solicitada</span>
+          <div className="check-options">
+            {DECOR_OPTIONS.map((option) => (
+              <label className="check-option" key={option}>
+                <input
+                  type="checkbox"
+                  checked={form.decorations.includes(option)}
+                  onChange={() => toggleDecoration(option)}
+                />
+                {option}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+      <Field label="Notas adicionales" wide><textarea rows="3" value={form.notes} onChange={(event) => update('notes', event.target.value)} placeholder="Detalles útiles para el equipo (opcional)" /></Field>
       {error && <div className="form-error form-span" role="alert">{error}</div>}
-      <div className="modal-actions form-span"><button type="button" className="button button-quiet" onClick={onClose}>Cancelar</button><button type="submit" className="button button-primary">Guardar reserva</button></div>
+      <div className="modal-actions form-span">
+        <button type="button" className="button button-quiet" onClick={onClose}>Cancelar</button>
+        <button
+            type="submit"
+            className="button button-primary"
+            disabled={busy || (
+              form.type === 'Mesa' &&
+              (availabilityLoading || Boolean(availabilityError) || !selectedTable)
+            )}
+        >
+            {busy ? 'Guardando...' : 'Guardar reserva'}
+        </button>
+      </div>
     </form>
   </Modal>;
 }
 
+export default ReservationsPage;
 export { ReservationModal };

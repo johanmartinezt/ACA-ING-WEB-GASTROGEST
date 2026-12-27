@@ -353,13 +353,17 @@ padding:5px 9px;
 font-size:10px;
 font-weight:600;
 background:#f5ecd8;
-color:#997023}
+color:#5c3d00}
 .status-badge.confirmada,.status-badge.completada{background:#e9f0e8;
-color:#557450}
+color:#385638}
 .status-badge.cancelada{background:#f5e9e6;
-color:#a45f50}
+color:#733d34}
+.status-badge.no-asistio{
+  background:#f6eedf;
+  color:#674500
+}
 .status-badge.en-proceso{background:#eaf0f4;
-color:#597689}
+color:#34495e}
 .task-preview-list{margin-top:18px}
 .task-preview{display:flex;
 align-items:center;
@@ -686,5 +690,53 @@ right:15px;
 bottom:15px;
 text-align:center}
 }
+
+.loading-page{min-height:100vh;display:grid;place-items:center;color:var(--muted)}
+.sidebar-logout{margin:12px 7px 0;padding:9px;border:1px solid #ddcfb7;border-radius:8px;background:transparent;color:#6f6657;text-align:left}
+.sidebar-logout:hover{background:#fff}
+.dashboard-date{display:flex;align-items:center;gap:10px;margin:-8px 0 18px;color:var(--muted);font-size:12px}
+.dashboard-date input,.filter-row>input{height:38px;border:1px solid var(--line);border-radius:8px;background:white;color:var(--ink);padding:0 10px}
+.stats-grid{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.auth-page{min-height:100vh;display:grid;place-items:center;padding:24px;background:linear-gradient(135deg,#f5eddd,#fbfaf7)}
+.auth-panel{width:min(420px,100%);padding:32px;background:white;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.auth-panel .brand-lockup{padding:0 0 24px}
+.auth-panel h1{font-family:'Playfair Display',Georgia,serif;margin:0 0 6px}
+.auth-panel>p{color:var(--muted);font-size:13px;margin:0 0 23px}
+.auth-form{display:grid;gap:13px}
+.auth-form label{display:grid;gap:6px;font-size:12px;font-weight:600;color:#665d50}
+.auth-form input{width:100%;border:1px solid var(--line);border-radius:8px;padding:11px;background:white}
+.auth-form .button{margin-top:4px}
+.auth-links{display:flex;justify-content:space-between;gap:12px;margin-top:20px;flex-wrap:wrap}
+.public-page{max-width:1100px;margin:auto;padding:28px}
+.public-page>.button{margin-bottom:22px}
+.catalog-section{margin-bottom:24px}
+.catalog-section h2{font-family:'Playfair Display',Georgia,serif;font-size:21px}
+.catalog-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.catalog-card{padding:18px;display:flex;flex-direction:column;justify-content:space-between;gap:18px}
+.catalog-card h3{margin:0 0 7px;font-size:15px}
+.catalog-card p{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+.catalog-price{display:block;margin-top:12px;font-size:13px}
+.catalog-actions{display:flex;gap:8px}
+.catalog-actions .button{padding:7px 10px;font-size:11px}
+.catalog-check{display:flex;flex-direction:row;align-items:center;gap:9px}
+.catalog-availability{align-self:flex-start;border-radius:20px;padding:5px 9px;background:#f4e8e2;color:#a7674d;font-size:11px}
+.catalog-availability.available{background:var(--sage-pale);color:var(--sage)}
+.reservation-detail{display:grid;gap:20px;font-size:13px}
+.detail-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.detail-heading h3{font-size:20px;margin:0}
+.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:0}
+.detail-grid dt{font-size:11px;color:var(--muted);margin-bottom:4px}
+.detail-grid dd{margin:0;font-weight:600}
+.reservation-detail h4{margin:0 0 5px;font-size:12px}
+.reservation-detail p{margin:0;color:#6f6657}
+.reservation-detail ul{margin:0;padding-left:20px}
+.reservation-detail li{margin:5px 0}
+.user-form-panel{padding:20px;margin-bottom:18px}
+.user-form-panel h2{margin:0 0 17px;font-size:19px;font-family:'Playfair Display',Georgia,serif}
+.user-form-panel .form-grid{max-width:750px}
+.account-panel{padding:22px;max-width:680px}
+.account-panel h2{font-family:'Playfair Display',Georgia,serif;margin:24px 0 14px}
+.account-panel .auth-form{max-width:420px}
+@media(max-width:700px){.filter-row>input{width:100%}.detail-grid{grid-template-columns:1fr}.auth-panel{padding:24px}}
 
 

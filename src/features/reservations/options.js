@@ -1,3 +1,31 @@
 export const DECOR_OPTIONS = ['Globos', 'Flores', 'Luces', 'Mantel especial'];
-export const TABLES = ['Mesa 1', 'Mesa 2', 'Mesa 3', 'Mesa 4', 'Mesa 5', 'Mesa 6'];
-export const emptyReservation = () => ({ name: '', phone: '', date: '', time: '', guests: '', type: 'Mesa', resource: TABLES[0], decorations: [], notes: '', status: 'Pendiente' });
+
+const BUSINESS_TIME_ZONE = 'America/Bogota';
+
+export const todayBusinessDate = () => {
+  const dateParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: BUSINESS_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+
+  const parts = Object.fromEntries(
+    dateParts.map(({ type, value }) => [type, value]),
+  );
+
+  return `${parts.year}-${parts.month}-${parts.day}`;
+};
+
+export const emptyReservation = (user) => ({
+  name: user?.role === 'cliente' ? user.name : '',
+  phone: user?.role === 'cliente' ? user.phone : '',
+  date: '',
+  time: '',
+  guests: '',
+  type: 'Mesa',
+  resource: '',
+  decorations: [],
+  notes: '',
+  status: 'Pendiente',
+});
