@@ -132,6 +132,7 @@ function ReservationModal({ value, user, onClose, onSave }) {
   const [menuLoading, setMenuLoading] = useState(false);
   const [menuQuery, setMenuQuery] = useState('');
   const [expandedProductId, setExpandedProductId] = useState(null);
+  const [guestError, setGuestError] = useState('');
 
   useEffect(() => {
     if (!form.date) { setMenu([]); setMenuError(''); setMenuLoading(false); return; }
@@ -147,6 +148,7 @@ function ReservationModal({ value, user, onClose, onSave }) {
   const selectedTable = availableTables.find(
     (table) => table.name === form.resource,
   );
+  const tableCapacity = form.type === 'Mesa' ? Number(selectedTable?.capacity) : null;
   const timeOptions = reservationTimeOptions(form.type);
   const currentTimeIsOpen = /^\d{2}:\d{2}$/.test(form.time) &&
     form.time >= '10:00' &&
@@ -156,6 +158,13 @@ function ReservationModal({ value, user, onClose, onSave }) {
     `${item.name} ${item.category} ${item.ingredients}`.toLocaleLowerCase('es')
       .includes(menuQuery.trim().toLocaleLowerCase('es')),
   );
+
+  useEffect(() => {
+    if (tableCapacity && Number(form.guests) > tableCapacity) {
+      setForm((current) => ({ ...current, guests: '' }));
+      setGuestError(`Esta mesa admite máximo ${tableCapacity} personas. Elige una cantidad válida.`);
+    }
+  }, [tableCapacity, form.guests]);
 
 
 
@@ -231,13 +240,26 @@ function ReservationModal({ value, user, onClose, onSave }) {
   form.id && form.date < businessToday ? form.date : businessToday;
   const update = (key, next) => setForm((current) => ({ ...current, [key]: next }));
 
-  const changeType = (next) => setForm((current) => ({
-    ...current,
-    type: next,
-    time: next === 'Mesa' && current.time > '18:00' ? '' : current.time,
-    resource: next === 'Mesa' ? '' : 'Salón de eventos',
-    decorations: next === 'Mesa' ? [] : current.decorations,
-  }));
+  const changeType = (next) => {
+    setGuestError('');
+    setForm((current) => ({
+      ...current,
+      type: next,
+      time: next === 'Mesa' && current.time > '18:00' ? '' : current.time,
+      resource: next === 'Mesa' ? '' : 'Salón de eventos',
+      decorations: next === 'Mesa' ? [] : current.decorations,
+    }));
+  };
+
+  const changeGuests = (value) => {
+    if (tableCapacity && Number(value) > tableCapacity) {
+      setForm((current) => ({ ...current, guests: '' }));
+      setGuestError(`Esta mesa admite máximo ${tableCapacity} personas. Elige una cantidad válida.`);
+      return;
+    }
+    setGuestError('');
+    update('guests', value);
+  };
 
   const toggleDecoration = (option) => update('decorations', form.decorations.includes(option)
     ? form.decorations.filter((item) => item !== option)
@@ -290,10 +312,12 @@ if (!form.date || !form.time) {
           onChange={(event) => {
             const resource = event.target.value;
             const table = availableTables.find((item) => item.name === resource);
+            setGuestError('');
 
             setForm((current) => ({
               ...current,
               resource,
+              guests: table && Number(current.guests) > Number(table.capacity) ? '' : current.guests,
               decorations: table?.allowsAdditionalDecor
                 ? current.decorations
                 : [],
@@ -332,7 +356,8 @@ if (!form.date || !form.time) {
         <span className="cell-subtext">Abierto todos los días de 10:00 a 21:00. {form.type === 'Mesa' ? 'Última reserva de mesa: 18:00.' : 'Último inicio: 20:45.'}</span>
         {form.time && !currentTimeIsOpen && <span className="form-error" role="alert">El horario anterior está fuera de jornada. Selecciona una hora válida.</span>}
       </Field>
-      <Field label="Número de personas" required><input required type="number" min="1" max={form.type === 'Mesa' ? selectedTable?.capacity : undefined} step="1" value={form.guests} onChange={(event) => update('guests', event.target.value)} placeholder="Ej. 4"/>
+      <Field label="Número de personas" required><input required type="number" min="1" max={form.type === 'Mesa' ? selectedTable?.capacity : undefined} step="1" value={form.guests} onChange={(event) => changeGuests(event.target.value)} aria-describedby={guestError ? 'guest-capacity-error' : undefined} placeholder="Ej. 4"/>
+        {guestError && <span id="guest-capacity-error" className="form-error" role="alert">{guestError}</span>}
       </Field>
       {!isClient && (
         <Field label="Estado">
@@ -411,7 +436,7 @@ if (!form.date || !form.time) {
         <button
             type="submit"
             className="button button-primary"
-            disabled={busy || menuLoading || Boolean(menuError) || (
+            disabled={busy || menuLoading || Boolean(menuError) || Boolean(guestError) || (
               form.type === 'Mesa' &&
               (availabilityLoading || Boolean(availabilityError) || !selectedTable)
             )}
