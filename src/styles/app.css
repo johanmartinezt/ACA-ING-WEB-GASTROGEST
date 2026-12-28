@@ -728,6 +728,28 @@ text-align:center}
 .catalog-check{display:flex;flex-direction:row;align-items:center;gap:9px}
 .catalog-availability{align-self:flex-start;border-radius:20px;padding:5px 9px;background:#f4e8e2;color:#a7674d;font-size:11px}
 .catalog-availability.available{background:var(--sage-pale);color:var(--sage)}
+.reservation-modal{width:min(920px,100%)}
+.reservation-menu{border-top:1px solid var(--line);padding-top:20px}
+.reservation-menu-heading{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:16px}
+.reservation-menu-heading h3{font-family:'Playfair Display',Georgia,serif;font-size:21px;margin:4px 0}
+.reservation-menu-heading p{color:var(--muted);font-size:12px;margin:0}
+.reservation-menu-search{width:min(270px,100%);flex-shrink:0}
+.reservation-menu-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
+.reservation-product{min-width:0;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 5px 18px rgba(60,45,21,.04);transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+.reservation-product:hover,.reservation-product:focus-within,.reservation-product.expanded{transform:scale(1.02);border-color:#d8bc84;box-shadow:0 12px 28px rgba(60,45,21,.12);z-index:1}
+.reservation-product-summary{display:flex;flex-direction:column;align-items:flex-start;gap:10px;width:100%;min-height:104px;padding:15px;text-align:left;background:transparent;border:0;color:var(--ink)}
+.reservation-product-summary strong{font-size:14px;line-height:1.35}
+.reservation-product-count{font-size:11px;font-weight:700;color:var(--gold-dark)}
+.reservation-product-detail{display:none;padding:0 15px 15px;font-size:12px;color:#665d50}
+.reservation-product.expanded .reservation-product-detail,.reservation-product:focus-within .reservation-product-detail{display:block}
+.reservation-product-detail p{line-height:1.5;margin:8px 0;overflow-wrap:anywhere}
+.reservation-product-category{font-size:11px;font-weight:700;color:var(--gold-dark)}
+.reservation-product-quantity{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;font-weight:700}
+.reservation-product-quantity input{width:76px;padding:8px;border:1px solid var(--line);border-radius:8px}
+.reservation-menu-empty{color:var(--muted);font-size:12px}
+@media(hover:hover){.reservation-product:hover .reservation-product-detail{display:block}}
+@media(max-width:760px){.reservation-menu-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.reservation-menu-heading{align-items:stretch;flex-direction:column}.reservation-menu-search{width:100%}}
+@media(max-width:520px){.reservation-menu-grid{grid-template-columns:1fr}.reservation-product:hover,.reservation-product:focus-within,.reservation-product.expanded{transform:none}}
 .reservation-detail{display:grid;gap:20px;font-size:13px}
 .detail-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .detail-heading h3{font-size:20px;margin:0}

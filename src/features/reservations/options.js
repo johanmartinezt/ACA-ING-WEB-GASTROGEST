@@ -1,5 +1,18 @@
 export const DECOR_OPTIONS = ['Globos', 'Flores', 'Luces', 'Mantel especial'];
 
+export const reservationTimeOptions = (type) => {
+  const lastMinute = type === 'Mesa' ? 18 * 60 : 20 * 60 + 45;
+  const options = [];
+
+  for (let minute = 10 * 60; minute <= lastMinute; minute += 15) {
+    const hour = String(Math.floor(minute / 60)).padStart(2, '0');
+    const rest = String(minute % 60).padStart(2, '0');
+    options.push(`${hour}:${rest}`);
+  }
+
+  return options;
+};
+
 const BUSINESS_TIME_ZONE = 'America/Bogota';
 
 export const todayBusinessDate = () => {

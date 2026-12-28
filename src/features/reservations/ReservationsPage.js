@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api';
 import Icon from '../../components/ui/Icon';
 import { PageHeading, EmptyState, StatusBadge, formatDate, Field, Modal } from '../../components/ui/Shared';
-import { DECOR_OPTIONS, todayBusinessDate } from './options';
+import { DECOR_OPTIONS, reservationTimeOptions, todayBusinessDate } from './options';
 
 function ReservationsPage({ reservations, cancellationRequests, user, onRefresh, onNew, onDetail, onEdit, onCancel, onApproveCancellation }) {
   const canCreateReservation = ['cliente', 'superadmin'].includes(user.role);
@@ -130,6 +130,8 @@ function ReservationModal({ value, user, onClose, onSave }) {
   const [menu, setMenu] = useState([]);
   const [menuError, setMenuError] = useState('');
   const [menuLoading, setMenuLoading] = useState(false);
+  const [menuQuery, setMenuQuery] = useState('');
+  const [expandedProductId, setExpandedProductId] = useState(null);
 
   useEffect(() => {
     if (!form.date) { setMenu([]); setMenuError(''); setMenuLoading(false); return; }
@@ -145,6 +147,16 @@ function ReservationModal({ value, user, onClose, onSave }) {
   const selectedTable = availableTables.find(
     (table) => table.name === form.resource,
   );
+  const timeOptions = reservationTimeOptions(form.type);
+  const currentTimeIsOpen = /^\d{2}:\d{2}$/.test(form.time) &&
+    form.time >= '10:00' &&
+    (form.type === 'Mesa' ? form.time <= '18:00' : form.time < '21:00');
+  const selectedTime = currentTimeIsOpen ? form.time : '';
+  const visibleMenu = menu.filter((item) =>
+    `${item.name} ${item.category} ${item.ingredients}`.toLocaleLowerCase('es')
+      .includes(menuQuery.trim().toLocaleLowerCase('es')),
+  );
+
 
 
   useEffect(() => {
@@ -159,7 +171,7 @@ function ReservationModal({ value, user, onClose, onSave }) {
     };
   }
 
-  if (!form.date || !form.time) {
+  if (!form.date || !selectedTime) {
     setAvailableTables([]);
     setAvailabilityError('');
     setAvailabilityLoading(false);
@@ -211,7 +223,7 @@ function ReservationModal({ value, user, onClose, onSave }) {
   return () => {
     ignoreResponse = true;
   };
-}, [form.date, form.time, form.type, form.id]);
+}, [form.date, selectedTime, form.type, form.id]);
 
   const isClient = user.role === 'cliente';
   const businessToday = todayBusinessDate();
@@ -222,6 +234,7 @@ function ReservationModal({ value, user, onClose, onSave }) {
   const changeType = (next) => setForm((current) => ({
     ...current,
     type: next,
+    time: next === 'Mesa' && current.time > '18:00' ? '' : current.time,
     resource: next === 'Mesa' ? '' : 'Salón de eventos',
     decorations: next === 'Mesa' ? [] : current.decorations,
   }));
@@ -257,7 +270,7 @@ if (!form.date || !form.time) {
     `Ubicación: ${selectedTable.locationDescription}.`;
 }
 
-  return <Modal title={form.id ? 'Editar reserva' : 'Nueva reserva'} subtitle="Completa los datos para organizar la atención." onClose={onClose}>
+  return <Modal title={form.id ? 'Editar reserva' : 'Nueva reserva'} subtitle="Completa los datos para organizar la atención." onClose={onClose} className="reservation-modal">
     <form onSubmit={submit} className="form-grid">
 
       <Field label="Nombre del cliente" required><input required readOnly={isClient} value={form.name} onChange={(event) => update('name', event.target.value)} placeholder="Nombre y apellido" /></Field>
@@ -310,7 +323,15 @@ if (!form.date || !form.time) {
         )}
       </Field>
       <Field label="Fecha" required><input required type="date" min={minReservationDate} value={form.date} onChange={(event) => update('date', event.target.value)} /></Field>
-      <Field label="Hora" required><input required type="time" value={form.time} onChange={(event) => update('time', event.target.value)} /></Field>
+      <Field label="Hora" required>
+        <select required value={selectedTime} onChange={(event) => update('time', event.target.value)}>
+          <option value="">Selecciona una hora</option>
+          {currentTimeIsOpen && !timeOptions.includes(form.time) && <option value={form.time}>{form.time}</option>}
+          {timeOptions.map((time) => <option key={time} value={time}>{time}</option>)}
+        </select>
+        <span className="cell-subtext">Abierto todos los días de 10:00 a 21:00. {form.type === 'Mesa' ? 'Última reserva de mesa: 18:00.' : 'Último inicio: 20:45.'}</span>
+        {form.time && !currentTimeIsOpen && <span className="form-error" role="alert">El horario anterior está fuera de jornada. Selecciona una hora válida.</span>}
+      </Field>
       <Field label="Número de personas" required><input required type="number" min="1" max={form.type === 'Mesa' ? selectedTable?.capacity : undefined} step="1" value={form.guests} onChange={(event) => update('guests', event.target.value)} placeholder="Ej. 4"/>
       </Field>
       {!isClient && (
@@ -351,22 +372,39 @@ if (!form.date || !form.time) {
         </div>
       )}
       <Field label="Notas adicionales" wide><textarea rows="3" value={form.notes} onChange={(event) => update('notes', event.target.value)} placeholder="Detalles útiles para el equipo (opcional)" /></Field>
-      <div className="form-span">
-        <span className="field-label">Productos solicitados para la reserva (opcional)</span>
-        <p>El cupo se calcula para {form.date || 'la fecha elegida'}. El consumo se paga en el establecimiento.</p>
+      <section className="form-span reservation-menu">
+        <div className="reservation-menu-heading">
+          <div><span className="field-label">MENÚ ANTICIPADO · OPCIONAL</span><h3>Elige tus productos</h3><p>Disponibilidad para {form.date || 'la fecha elegida'}. Pagas en el establecimiento.</p></div>
+          <label className="search-field reservation-menu-search"><Icon name="search" size={17} /><input type="search" aria-label="Buscar productos" placeholder="Buscar platos o bebidas" value={menuQuery} onChange={(event) => setMenuQuery(event.target.value)} /></label>
+        </div>
         {menuLoading && <p>Actualizando disponibilidad del menú...</p>}
         {menuError && <p className="form-error" role="alert">{menuError}</p>}
-        {menu.map((item) => {
+        {!menuLoading && !menuError && visibleMenu.length === 0 && <p className="reservation-menu-empty">No encontramos productos con esa búsqueda.</p>}
+        <div className="reservation-menu-grid">{visibleMenu.map((item) => {
           const quantity = Number((form.menuItems || []).find((entry) => entry.itemId === item.id)?.quantity || 0);
           const ownQuantity = value.date === form.date
             ? Number((value.menuItems || []).find((entry) => entry.itemId === item.id)?.quantity || 0) : 0;
           const maximum = item.available ? (item.remaining ?? 0) + ownQuantity : ownQuantity;
-          return <div className="filter-row" key={item.id}>
-            <span>{item.name} · {item.category} · {!item.available ? 'No disponible' : item.effectiveLimit === null ? 'Sin cupo anticipado' : item.remaining === 0 ? 'Agotado para este día' : `${item.remaining} disponibles`}{quantity > 0 && (!item.available || item.effectiveLimit === null) && <strong className="form-error"> · Contacta con administración para revisar este producto</strong>}</span>
-            <input aria-label={`Cantidad de ${item.name}`} type="number" min="0" max={maximum} value={quantity} disabled={maximum === 0 && quantity === 0} onChange={(event) => changeMenuQuantity(item.id, Number(event.target.value))} />
-          </div>;
-        })}
-      </div>
+          const availability = !item.available ? 'No disponible' : item.effectiveLimit === null ? 'Sin cupo anticipado' : item.remaining === 0 ? 'Agotado para este día' : `${item.remaining} disponibles`;
+          const expanded = expandedProductId === item.id;
+          return <article className={`reservation-product ${expanded ? 'expanded' : ''}`} key={item.id}>
+            <button type="button" className="reservation-product-summary" aria-expanded={expanded} aria-controls={`product-detail-${item.id}`} onClick={() => setExpandedProductId(expanded ? null : item.id)}>
+              <strong>{item.name}</strong>
+              <span className={`catalog-availability ${item.available && maximum > 0 ? 'available' : ''}`}>{availability}</span>
+              {quantity > 0 && <span className="reservation-product-count">{quantity} solicitado{quantity === 1 ? '' : 's'}</span>}
+            </button>
+            <div id={`product-detail-${item.id}`} className="reservation-product-detail">
+              <span className="reservation-product-category">{item.category}{item.featured ? ' · Destacado' : ''}</span>
+              {item.description && <p>{item.description}</p>}
+              {item.ingredients && <p><strong>Ingredientes:</strong> {item.ingredients}</p>}
+              {item.flavorProfile && <p><strong>Sabor:</strong> {item.flavorProfile}</p>}
+              {item.price !== null && <p><strong>Precio:</strong> {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(item.price)}</p>}
+              {quantity > 0 && (!item.available || item.effectiveLimit === null) && <p className="form-error">Contacta con administración para revisar este producto.</p>}
+              <label className="reservation-product-quantity">Cantidad <input aria-label={`Cantidad de ${item.name}`} type="number" min="0" max={maximum} value={quantity} disabled={maximum === 0 && quantity === 0} onChange={(event) => changeMenuQuantity(item.id, Number(event.target.value))} /></label>
+            </div>
+          </article>;
+        })}</div>
+      </section>
       {error && <div className="form-error form-span" role="alert">{error}</div>}
       <div className="modal-actions form-span">
         <button type="button" className="button button-quiet" onClick={onClose}>Cancelar</button>

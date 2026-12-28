@@ -25,6 +25,6 @@ function StatusBadge({ status }) {
 function formatDate(value) { if (!value) return 'Sin fecha'; return new Intl.DateTimeFormat('es-CO', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${value}T12:00:00`)); }
 
 function Field({ label, required, wide, children }) { return <label className={`field ${wide ? 'form-span' : ''}`}><span className="field-label">{label}{required && <i> *</i>}</span>{children}</label>; }
-function Modal({ title, subtitle, onClose, children }) { return <div className="modal-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-header"><div><h2 id="modal-title">{title}</h2><p>{subtitle}</p></div><button className="icon-button" onClick={onClose} aria-label="Cerrar"><Icon name="close" /></button></div>{children}</section></div>; }
+function Modal({ title, subtitle, onClose, children, className = '' }) { return <div className="modal-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}><section className={`modal ${className}`} role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="modal-header"><div><h2 id="modal-title">{title}</h2><p>{subtitle}</p></div><button className="icon-button" onClick={onClose} aria-label="Cerrar"><Icon name="close" /></button></div>{children}</section></div>; }
 
 export { PageHeading, StatCard, EmptyState, StatusBadge, formatDate, Field, Modal };

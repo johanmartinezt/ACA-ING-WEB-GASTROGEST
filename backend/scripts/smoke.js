@@ -149,10 +149,10 @@ async function main() {
     }
     const reservation = {
       name: 'Prueba temporal', phone: '0000000', date: testDate,
-      time: '12:00', guests: 2, type: 'Mesa', resource: 'Mesa 3',
+      time: '13:00', guests: 2, type: 'Mesa', resource: 'Mesa 3',
       decorations: [], notes: '', status: 'Pendiente',
     };
-    const menuReservation = { ...reservation, time: '06:00', menuItems: [{ itemId: item.body.id, quantity: 1 }] };
+    const menuReservation = { ...reservation, time: '10:00', menuItems: [{ itemId: item.body.id, quantity: 1 }] };
     for (const table of ['Mesa 1', 'Mesa 2', 'Mesa 3', 'Mesa 4', 'Mesa 5']) {
       const booked = await call('/reservations', 'POST', { ...menuReservation, resource: table }, client.cookie);
       if (booked.status !== 201) throw new Error(`Reserva con menú en ${table}: ${JSON.stringify(booked)}`);
@@ -283,7 +283,7 @@ async function main() {
       throw new Error('La reserva sencilla no asignó Cocina y atención.');
     }
     const secondSimple = await call('/reservations', 'POST', {
-      ...reservation, resource: 'Mesa 4', time: '18:00', status: 'Confirmada',
+      ...reservation, resource: 'Mesa 4', time: '16:30', status: 'Confirmada',
     }, adminLogin.cookie);
     if (secondSimple.status !== 201) throw new Error('No se pudo crear la segunda reserva sencilla.');
     ids.push(secondSimple.body.id);
@@ -357,7 +357,7 @@ async function main() {
     if (terminalEdit.status !== 409) throw new Error('Se reactivó una reserva completada.');
     const terminalCancel = await call(`/reservations/${staffCreated.body.id}`, 'DELETE', null, adminLogin.cookie);
     if (terminalCancel.status !== 409) throw new Error('Se canceló una reserva completada.');
-    const staffToCancel = { ...reservation, time: '18:00' };
+    const staffToCancel = { ...reservation, time: '16:30' };
     const anotherStaffReservation = await call('/reservations', 'POST', staffToCancel, adminLogin.cookie);
     if (anotherStaffReservation.status !== 201) throw new Error('No se pudo preparar la cancelación del personal.');
     ids.push(anotherStaffReservation.body.id);
@@ -523,15 +523,34 @@ async function main() {
     if (afterSlot.status !== 201) throw new Error(`Mesa 1 a las 13:55: ${JSON.stringify(afterSlot)}`);
     ids.push(afterSlot.body.id);
 
-    const lateSlot = await call('/reservations', 'POST', {
-      ...reservation, resource: 'Mesa 4', time: '23:00',
+    for (const time of ['09:59', '18:01', '21:00', '23:00']) {
+      const closed = await call('/reservations', 'POST', {
+        ...reservation, resource: 'Mesa 4', time,
+      }, client.cookie);
+      if (closed.status !== 400) throw new Error(`Se aceptó una mesa fuera de jornada a las ${time}.`);
+      const availability = await call(`/reservations/availability?date=${testDate}&time=${time}`, 'GET', null, client.cookie);
+      if (availability.status !== 400) throw new Error(`Se consultó disponibilidad fuera de jornada a las ${time}.`);
+    }
+    const boundaryDate = dateAfter(testDate, 1);
+    const opening = await call('/reservations', 'POST', {
+      ...reservation, date: boundaryDate, resource: 'Mesa 4', time: '10:00',
     }, client.cookie);
-    if (lateSlot.status !== 201) throw new Error(`Reserva nocturna: ${JSON.stringify(lateSlot)}`);
-    ids.push(lateSlot.body.id);
-    const midnightOverlap = await call('/reservations', 'POST', {
-      ...reservation, resource: 'Mesa 4', date: dateAfter(testDate, 1), time: '00:30',
+    if (opening.status !== 201) throw new Error('Se rechazó la hora de apertura.');
+    ids.push(opening.body.id);
+    const closingTable = await call('/reservations', 'POST', {
+      ...reservation, date: boundaryDate, resource: 'Mesa 5', time: '18:00',
     }, client.cookie);
-    if (midnightOverlap.status !== 409) throw new Error('No se bloqueó el solapamiento después de medianoche.');
+    if (closingTable.status !== 201) throw new Error('Se rechazó la última hora de mesa.');
+    ids.push(closingTable.body.id);
+    const closingEvent = await call('/reservations', 'POST', {
+      ...reservation, date: boundaryDate, type: 'Salón de eventos', resource: 'Salón de eventos', time: '20:45',
+    }, client.cookie);
+    if (closingEvent.status !== 201) throw new Error('Se rechazó el último inicio del salón.');
+    ids.push(closingEvent.body.id);
+    const lateEvent = await call('/reservations', 'POST', {
+      ...reservation, type: 'Salón de eventos', resource: 'Salón de eventos', time: '21:00',
+    }, client.cookie);
+    if (lateEvent.status !== 400) throw new Error('Se aceptó un evento a la hora de cierre.');
 
     const overCapacity = await call('/reservations', 'POST', {
       ...reservation, resource: 'Mesa 2', guests: 5,
@@ -542,7 +561,7 @@ async function main() {
     }, client.cookie);
     if (forbiddenDecoration.status !== 400) throw new Error('Mesa 5 aceptó decoración adicional.');
 
-    const simultaneous = await Promise.all(['17:00', '17:05'].map((time) => call(
+    const simultaneous = await Promise.all(['16:00', '16:05'].map((time) => call(
       '/reservations', 'POST', { ...reservation, resource: 'Mesa 6', time }, client.cookie,
     )));
     for (const result of simultaneous) {
@@ -612,7 +631,7 @@ async function main() {
       throw new Error('Administración no ve la reserva que necesita revisión.');
     }
     const unavailableRequest = await call('/reservations', 'POST', {
-      ...menuReservation, resource: 'Mesa 1',
+      ...menuReservation, date: dateAfter(testDate, 1), resource: 'Mesa 1',
     }, client.cookie);
     if (unavailableRequest.status !== 409 || !unavailableRequest.body.error.includes('no está disponible')) {
       throw new Error('Un producto desactivado permitió una nueva solicitud.');

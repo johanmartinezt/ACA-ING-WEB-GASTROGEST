@@ -109,7 +109,7 @@ function MenuPage({ user, reservations = [], onNavigate, onCatalogChanged }) {
     </section>)}
     {editing && <Modal title={editing.id ? 'Editar producto' : 'Nuevo producto'} subtitle="Actualiza el catálogo visible para clientes." onClose={() => setEditing(null)}>
       <form className="form-grid" onSubmit={save}>
-        <label className="field"><span className="field-label">Categoría</span><select value={editing.category} onChange={(event) => update('category', event.target.value)}><option>Platos</option><option>Bebidas</option><option>Cócteles</option></select></label>
+        <label className="field"><span className="field-label">Categoría</span><select value={editing.category} onChange={(event) => update('category', event.target.value)}><option>Entradas</option><option>Platos</option><option>Bebidas</option><option>Cócteles</option></select></label>
         <label className="field"><span className="field-label">Nombre</span><input required maxLength="100" value={editing.name} onChange={(event) => update('name', event.target.value)} /></label>
         <label className="field form-span"><span className="field-label">Descripción</span><textarea rows="3" maxLength="500" value={editing.description} onChange={(event) => update('description', event.target.value)} /></label>
         <label className="field form-span"><span className="field-label">Ingredientes principales</span><textarea rows="2" maxLength="500" value={editing.ingredients || ''} onChange={(event) => update('ingredients', event.target.value)} /></label>

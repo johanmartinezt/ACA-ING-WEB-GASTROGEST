@@ -8,6 +8,7 @@ const { selectOwner, syncAutomaticTasks } = require('../services/assignments');
 const { existingSelection, validateSelection, replaceSelection } = require('../services/menu-selection');
 const { recordMenuChanges, recordMenuRelease, getMenuHistory } = require('../services/menu-history');
 const { requireUser, requireRoles } = require('../middleware/auth');
+const { isWithinReservationHours } = require('../config/reservation-hours');
 const {
   currentBusinessDateTime,
   isPastBusinessSchedule,
@@ -219,9 +220,10 @@ router.get('/reservations/availability', wrap(async (req, res) => {
     typeof date !== 'string' ||
     !isValidDate(date) ||
     typeof time !== 'string' ||
-    !reservationTimePattern.test(time)
+    !reservationTimePattern.test(time) ||
+    !isWithinReservationHours(time, 'Mesa')
   ) {
-    throw fail(400, 'Indica una fecha y hora válidas.');
+    throw fail(400, 'Las mesas se reservan entre las 10:00 y las 18:00.');
   }
 
   let excludeReservationId = null;
@@ -401,6 +403,12 @@ function hasScheduleChanged(previousSchedule, input, spaceId) {
 }
 
 function validateReservationSchedule(input, scheduleChanged) {
+  if (scheduleChanged && !isWithinReservationHours(input.time, input.type)) {
+    throw fail(400, input.type === 'Mesa'
+      ? 'Las mesas se reservan entre las 10:00 y las 18:00 para terminar antes del cierre.'
+      : 'El salón se reserva entre las 10:00 y las 21:00.');
+  }
+
   const isPast = isPastBusinessSchedule(input.date, input.time);
 
   if (isPast && (

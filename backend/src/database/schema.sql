@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS decorations (
 
 CREATE TABLE IF NOT EXISTS menu_items (
   id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  category ENUM('Platos', 'Bebidas', 'Cócteles') NOT NULL,
+  category ENUM('Entradas', 'Platos', 'Bebidas', 'Cócteles') NOT NULL,
   name VARCHAR(100) NOT NULL,
   description VARCHAR(500) NOT NULL DEFAULT '',
   ingredients VARCHAR(500) NOT NULL DEFAULT '',

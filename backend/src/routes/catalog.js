@@ -20,7 +20,7 @@ function parseItem(input = {}) {
   const price = input.price === '' || input.price == null ? null : Number(input.price);
   const dailyLimit = input.dailyLimit === '' || input.dailyLimit == null ? null : Number(input.dailyLimit);
   const featured = input.featured ?? false;
-  if (!['Platos', 'Bebidas', 'Cócteles'].includes(category) || !name || name.length > 100 ||
+  if (!['Entradas', 'Platos', 'Bebidas', 'Cócteles'].includes(category) || !name || name.length > 100 ||
       description.length > 500 || ingredients.length > 500 || flavorProfile.length > 200 ||
       (price !== null && (!Number.isFinite(price) || price < 0 || price > 99999999.99)) ||
       (dailyLimit !== null && (!Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 65535)) ||
