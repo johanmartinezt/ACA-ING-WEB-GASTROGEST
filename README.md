@@ -47,7 +47,7 @@ La interfaz usa `/api` mediante el proxy de React hacia `http://localhost:4000`.
 
 El esquema carga productos iniciales del catálogo. Administración configura sus cupos antes de admitir solicitudes anticipadas. No carga reservas ni tareas de demostración. Los empleados solo ven las tareas que tienen asignadas y las reservas relacionadas, incluidos sus productos solicitados. La finalización de una tarea requiere solicitud del empleado y revisión administrativa antes de completar la reserva.
 
-Mi cuenta muestra los datos registrados y presenta la edición del perfil, la seguridad con verificación por correo y los métodos de pago como funciones futuras. Estas acciones no están habilitadas; no se almacenan métodos de pago ni se cambia la contraseña desde la API en esta versión académica.
+El cliente se registra con nombre, correo, teléfono y documento; dirección y fecha de nacimiento son opcionales. Mi cuenta permite editar datos personales. Cambiar el correo requiere confirmarlo e ingresar la contraseña actual. La recuperación y el cambio de contraseña con verificación por correo y los métodos de pago quedan para una versión posterior; no se almacenan datos de pago.
 
 ## Modelo de datos
 

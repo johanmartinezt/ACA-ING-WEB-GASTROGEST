@@ -209,7 +209,7 @@ function App() {
         {activePage === 'reservas' && <ReservationsPage reservations={reservations} cancellationRequests={cancellationRequests} user={user} onRefresh={() => refresh()} onNew={() => setReservationModal(emptyReservation(user))} onDetail={setReservationDetailId} onEdit={(item) => setReservationModal({ ...item })} onCancel={cancelReservation} onApproveCancellation={approveCancellation} />}
         {activePage === 'tareas' && user.role !== 'cliente' && <TasksPage tasks={tasks} reservations={reservations} user={user} users={users} onRefresh={() => refresh()} onNew={() => setTaskModal({ title: '', assignedUserId: '', reservationId: '' })} onEdit={(item) => setTaskModal({ ...item })} onStatus={updateTaskStatus} onDelete={deleteTask} onReassign={reassignTask} onRequestCompletion={requestTaskCompletion} onReviewCompletion={reviewTaskCompletion} onReservationDetail={setReservationDetailId} />}
         {activePage === 'menu' && <MenuPage user={user} reservations={reservations} onNavigate={goTo} onCatalogChanged={() => refresh()} />}
-        {activePage === 'cuenta' && <AccountPage user={user} />}
+        {activePage === 'cuenta' && <AccountPage user={user} onUpdated={(updated) => { setUser(updated); refresh(updated).catch((issue) => notify(issue.message)); }} />}
         {activePage === 'usuarios' && ['administrador', 'superadmin'].includes(user.role) && <UsersPage user={user} users={users} tasks={tasks} onRefresh={() => refresh(user)} />}
       </main>
     </div>

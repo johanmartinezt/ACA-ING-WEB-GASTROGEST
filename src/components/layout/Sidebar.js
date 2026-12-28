@@ -26,7 +26,7 @@ function Sidebar({ activePage, tasks, user, mobileNavOpen, onNavigate, onClose, 
         {items.map((item) => <button key={item.id} className={`nav-item ${activePage === item.id ? 'active' : ''}`} onClick={() => onNavigate(item.id)}><Icon name={item.icon} /><span>{item.label}</span>{item.id === 'tareas' && openTaskCount > 0 && <small>{openTaskCount}</small>}</button>)}
       </nav>
       <div className="sidebar-note"><span className="note-icon"><Icon name="spark" size={18} /></span><div><strong>Organización simple</strong><p>Reservas y preparativos en un solo lugar.</p></div></div>
-      <div className="sidebar-bottom"><span className="avatar">{user.name[0]}</span><div><strong>{user.name}</strong><span>{user.role}</span></div></div>
+      <div className="sidebar-bottom"><span className="avatar">{user.name[0]}</span><div><strong>{user.name}</strong>{user.role !== 'cliente' && <span>{user.role}</span>}</div></div>
       <button className="sidebar-logout" onClick={onLogout}>Cerrar sesión</button>
     </aside>
     {mobileNavOpen && <button className="mobile-scrim" aria-label="Cerrar navegación" onClick={onClose} />}

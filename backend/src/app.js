@@ -12,6 +12,8 @@ app.use((error, _req, res, _next) => {
   if (error.code === 'ER_DUP_ENTRY') {
     const message = error.sqlMessage?.includes('uq_users_email')
       ? 'Ya existe una cuenta con ese correo.'
+      : error.sqlMessage?.includes('uq_users_document')
+        ? 'Ya existe una cuenta con ese documento.'
       : error.sqlMessage?.includes('uq_menu_items_name')
         ? 'Ya existe un producto con ese nombre.'
         : 'Ya existe una reserva activa para este espacio en esa fecha y hora.';

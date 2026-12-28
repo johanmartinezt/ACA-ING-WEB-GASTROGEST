@@ -21,6 +21,10 @@ CREATE TABLE IF NOT EXISTS users (
   name VARCHAR(120) NOT NULL,
   email VARCHAR(255) NOT NULL,
   phone VARCHAR(30) NOT NULL DEFAULT '',
+  document_type VARCHAR(20) NULL,
+  document_number VARCHAR(30) NULL,
+  birth_date DATE NULL,
+  address VARCHAR(255) NOT NULL DEFAULT '',
   password_hash VARCHAR(100) NOT NULL,
   role ENUM('cliente', 'empleado', 'administrador', 'superadmin') NOT NULL DEFAULT 'cliente',
   area ENUM('General', 'Servicio de mesa', 'Cocina', 'Decoración') NULL,
@@ -28,6 +32,7 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_email (email),
+  UNIQUE KEY uq_users_document (document_type, document_number),
   CONSTRAINT ck_users_name CHECK (CHAR_LENGTH(TRIM(name)) > 0)
 ) ENGINE=InnoDB;
 

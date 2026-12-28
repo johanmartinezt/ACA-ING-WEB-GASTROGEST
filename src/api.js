@@ -15,6 +15,7 @@ async function request(path, options) {
 
 export const api = {
   me: () => request('/auth/me'),
+  updateProfile: (value) => request('/auth/profile', { method: 'PATCH', body: JSON.stringify(value) }),
   register: (value) => request('/auth/register', { method: 'POST', body: JSON.stringify(value) }),
   login: (value) => request('/auth/login', { method: 'POST', body: JSON.stringify(value) }),
   logout: () => request('/auth/logout', { method: 'POST' }),

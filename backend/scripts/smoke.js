@@ -48,19 +48,32 @@ async function main() {
       };
     };
     const suffix = Date.now();
+    const missingDocument = await call('/auth/register', 'POST', {
+      name: 'Sin documento', email: `sin-documento-${suffix}@example.test`,
+      phone: '0000002', password: 'PruebaSegura123',
+    });
+    if (missingDocument.status !== 400) throw new Error('El registro permitió omitir el documento.');
     const client = await call('/auth/register', 'POST', {
       name: 'Cliente de prueba', email: `cliente-${suffix}@example.test`,
-      phone: '0000000', password: 'PruebaSegura123',
+      phone: '0000000', documentType: 'CC', documentNumber: String(suffix),
+      address: 'Dirección de prueba', password: 'PruebaSegura123',
     });
     if (client.status !== 201) throw new Error(`Registro de cliente: ${JSON.stringify(client)}`);
     userIds.push(client.body.id);
 
     const other = await call('/auth/register', 'POST', {
       name: 'Otro cliente', email: `otro-${suffix}@example.test`,
-      phone: '0000001', password: 'PruebaSegura123',
+      phone: '0000001', documentType: 'CE', documentNumber: String(suffix),
+      password: 'PruebaSegura123',
     });
     if (other.status !== 201) throw new Error(`Segundo cliente: ${JSON.stringify(other)}`);
     userIds.push(other.body.id);
+    const repeatedDocument = await call('/auth/register', 'POST', {
+      name: 'Documento repetido', email: `repetido-${suffix}@example.test`,
+      phone: '0000003', documentType: 'CC', documentNumber: String(suffix),
+      password: 'PruebaSegura123',
+    });
+    if (repeatedDocument.status !== 409) throw new Error('Se aceptó un documento duplicado.');
 
     const hash = await bcrypt.hash('PruebaSegura123', 12);
     const [admin] = await pool.execute(
@@ -625,6 +638,38 @@ async function main() {
       email: `empleado-${suffix}@example.test`, password: 'PruebaSegura456',
     });
     if (unusedPasswordLogin.status !== 401) throw new Error('Se activó una contraseña no autorizada.');
+    const updatedProfile = {
+      name: 'Cliente actualizado', email: `nuevo-${suffix}@example.test`, phone: '0000010',
+      documentType: 'CC', documentNumber: String(suffix), birthDate: '1995-08-12',
+      address: 'Nueva dirección', confirmEmail: `nuevo-${suffix}@example.test`,
+      currentPassword: 'PruebaSegura123',
+    };
+    const wrongPasswordProfile = await call('/auth/profile', 'PATCH', {
+      ...updatedProfile, currentPassword: 'ClaveIncorrecta123',
+    }, client.cookie);
+    if (wrongPasswordProfile.status !== 403) throw new Error('Se cambió el correo sin contraseña válida.');
+    const duplicateDocumentProfile = await call('/auth/profile', 'PATCH', {
+      ...updatedProfile, documentType: 'CE',
+    }, client.cookie);
+    if (duplicateDocumentProfile.status !== 409) throw new Error('Se permitió asignar un documento duplicado.');
+    const savedProfile = await call('/auth/profile', 'PATCH', updatedProfile, client.cookie);
+    if (savedProfile.status !== 200 || savedProfile.body.name !== updatedProfile.name) {
+      throw new Error('No se pudieron actualizar los datos personales.');
+    }
+    const profileFromSession = await call('/auth/me', 'GET', null, client.cookie);
+    if (profileFromSession.body.address !== updatedProfile.address ||
+        profileFromSession.body.birthDate !== updatedProfile.birthDate) {
+      throw new Error('La sesión no refleja el perfil actualizado.');
+    }
+    const oldEmailLogin = await call('/auth/login', 'POST', {
+      email: `cliente-${suffix}@example.test`, password: 'PruebaSegura123',
+    });
+    const newEmailLogin = await call('/auth/login', 'POST', {
+      email: updatedProfile.email, password: 'PruebaSegura123',
+    });
+    if (oldEmailLogin.status !== 401 || newEmailLogin.status !== 200) {
+      throw new Error('El correo actualizado no se usa correctamente para iniciar sesión.');
+    }
     console.log('API y MySQL: cuentas, permisos, reservas, tareas y catálogo OK.');
   } finally {
     try {

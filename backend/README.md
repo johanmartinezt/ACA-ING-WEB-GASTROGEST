@@ -20,12 +20,14 @@ Si la API responde en `/api/health` pero las reservas no cargan, comprueba que M
 
 | Método | Ruta | Acción |
 | --- | --- | --- |
+| POST | `/api/auth/register` | Registrar cliente con documento obligatorio; dirección y fecha de nacimiento opcionales |
 | GET | `/api/catalog?date=AAAA-MM-DD` | Consultar productos y cupos restantes para una fecha |
 | POST, PUT | `/api/catalog` y `/api/catalog/:id` | Administración gestiona productos y destacados |
 | PUT | `/api/catalog/:id/daily-limit` | Administración fija el cupo excepcional de un día |
 | GET | `/api/reservations` | Listar reservas propias; el empleado solo ve las que tienen tareas asignadas a él |
 | POST | `/api/reservations` | Crear reserva; solo cliente o superadministrador |
 | PATCH | `/api/auth/password` | Responde 410: el cambio de contraseña está deshabilitado en esta versión |
+| PATCH | `/api/auth/profile` | Actualizar perfil propio; cambiar correo exige confirmación y contraseña actual |
 | PUT | `/api/reservations/:id` | Editar reserva |
 | DELETE | `/api/reservations/:id` | Devuelve 409; las cancelaciones se gestionan mediante solicitud y aprobación |
 | GET | `/api/cancellation-requests` | Consultar solicitudes propias; el empleado solo ve las de reservas asignadas y administración ve todas |
@@ -54,5 +56,7 @@ Para una base existente aplica `src/database/migrations/008_menu_reservations.sq
 La consulta de reservas indica `reviewReason` en un producto solicitado si fue desactivado o perdió su cupo configurado. La selección histórica permanece hasta que administración acuerde una alternativa y edite la reserva. Cocina y servicio solo reciben esos avisos en sus reservas asignadas. El panel administrativo muestra reservas vigentes afectadas. La interfaz incluye un botón para actualizar datos tras cambios hechos desde otra sesión; no envía notificaciones automáticas.
 
 En una base existente, aplica `src/database/migrations/009_menu_history.sql` después de 008. La tabla `reservation_menu_history` registra cada alta, cambio de fecha o cantidad, retiro y liberación por cancelación con producto, cantidades, fechas, actor y momento. `GET /api/reservations/:id` devuelve `menuHistory` al usuario autorizado para ver esa reserva. La selección actual puede sustituirse sin perder esos eventos. La migración no reconstruye cambios anteriores que nunca se registraron.
+
+Aplica `src/database/migrations/010_client_profile.sql` una vez después de 009 en bases existentes. Añade documento, fecha de nacimiento y dirección a `users` sin borrar cuentas; el correo y documento se mantienen únicos. El registro de clientes nuevos exige tipo y número de documento. Los clientes existentes pueden completar el documento desde Mi cuenta. Dirección y fecha de nacimiento son opcionales. El cambio de correo solicita confirmación del nuevo valor y contraseña vigente. No hay verificación por correo en esta versión.
 
 La gestión de tareas sigue los permisos acordados: administración crea, edita y elimina tareas manuales asignadas a una cuenta de empleado activa; al confirmar una reserva el sistema genera tareas automáticas obligatorias. Un empleado solo ve las asignadas y solicita su finalización. Administración confirma o devuelve esa solicitud y no elimina tareas automáticas. Las tareas manuales antiguas que solo guardaron un nombre aparecen en Tareas como pendientes de asignación para que administración las vincule a una cuenta.

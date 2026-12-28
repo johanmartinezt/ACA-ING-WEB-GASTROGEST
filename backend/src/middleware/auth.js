@@ -26,7 +26,7 @@ async function requireUser(request, response, next) {
   try {
     const payload = jwt.verify(token, secret);
     const [rows] = await pool.execute(
-      'SELECT id, name, email, phone, role FROM users WHERE id=? AND active=1',
+      'SELECT id, name, email, phone, role, document_type AS documentType, document_number AS documentNumber, birth_date AS birthDate, address FROM users WHERE id=? AND active=1',
       [payload.sub],
     );
     if (!rows.length) return response.status(401).json({ error: 'La sesión ya no está disponible.' });

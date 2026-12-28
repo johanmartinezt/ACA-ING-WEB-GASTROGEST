@@ -699,12 +699,18 @@ text-align:center}
 .stats-grid{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
 .auth-page{min-height:100vh;display:grid;place-items:center;padding:24px;background:linear-gradient(135deg,#f5eddd,#fbfaf7)}
 .auth-panel{width:min(420px,100%);padding:32px;background:white;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.auth-panel-register{width:min(860px,100%)}
+.auth-register-form{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px}
+.auth-section-label,.auth-form-wide{grid-column:1/-1}
+.auth-section-label{border-top:1px solid var(--line);padding-top:15px;margin-top:4px;color:var(--gold-dark);font-size:10px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase}
+.auth-register-form .auth-section-label:first-child{border-top:0;padding-top:0}
+.auth-optional{font-weight:400;color:var(--muted);font-size:10px}
 .auth-panel .brand-lockup{padding:0 0 24px}
 .auth-panel h1{font-family:'Playfair Display',Georgia,serif;margin:0 0 6px}
 .auth-panel>p{color:var(--muted);font-size:13px;margin:0 0 23px}
 .auth-form{display:grid;gap:13px}
 .auth-form label{display:grid;gap:6px;font-size:12px;font-weight:600;color:#665d50}
-.auth-form input{width:100%;border:1px solid var(--line);border-radius:8px;padding:11px;background:white}
+.auth-form input,.auth-form select{width:100%;border:1px solid var(--line);border-radius:8px;padding:11px;background:white}
 .auth-form .button{margin-top:4px}
 .auth-links{display:flex;justify-content:space-between;gap:12px;margin-top:20px;flex-wrap:wrap}
 .public-page{max-width:1100px;margin:auto;padding:28px}
@@ -745,7 +751,7 @@ text-align:center}
 .user-create-guide h3{font-family:'Playfair Display',Georgia,serif;font-size:21px;margin:10px 0}
 .user-create-guide-note{border-top:1px solid #e8ddca;padding-top:14px;margin-top:21px;font-size:11px;color:#766953;line-height:1.5}
 .form-success{padding:10px 12px;border-radius:8px;background:var(--sage-pale);color:var(--sage);font-size:12px}
-.account-layout{display:grid;grid-template-columns:minmax(300px,1fr) minmax(360px,1.15fr);gap:22px;max-width:1160px;align-items:start}
+.account-layout{display:grid;grid-template-columns:minmax(520px,1.45fr) minmax(300px,.75fr);gap:22px;align-items:start}
 .account-panel{padding:28px;background:linear-gradient(150deg,#fff 65%,#fffbf3)}
 .account-panel-heading{display:flex;align-items:center;gap:16px;padding-bottom:25px;margin-bottom:25px;border-bottom:1px solid var(--line)}
 .account-panel-heading h2{font-family:'Playfair Display',Georgia,serif;margin:5px 0 3px;font-size:25px;overflow-wrap:anywhere}
@@ -753,6 +759,18 @@ text-align:center}
 .account-eyebrow{color:var(--gold-dark);font-size:10px;font-weight:700;letter-spacing:1.4px}
 .account-avatar{width:60px;height:60px;flex:0 0 60px;border-radius:17px;display:grid;place-items:center;background:#f5e6c6;color:#8a641f;font-size:25px;font-weight:700}
 .account-panel .detail-grid{gap:24px 16px}
+.account-form-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin-bottom:20px}
+.account-form-heading h3{font-family:'Playfair Display',Georgia,serif;font-size:22px;margin:0 0 4px}
+.account-form-heading p{font-size:12px;color:var(--muted);margin:0;line-height:1.5}
+.account-ready-badge{font-size:10px;font-weight:700;color:var(--sage);background:var(--sage-pale);padding:7px 10px;border-radius:20px;white-space:nowrap}
+.account-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px}
+.account-form label{display:grid;gap:7px;font-size:12px;font-weight:600;color:#665d50;min-width:0}
+.account-form input,.account-form select{width:100%;min-width:0;border:1px solid var(--line);border-radius:8px;padding:11px;background:#fff;color:var(--ink)}
+.account-form-wide{grid-column:1/-1}
+.account-form-divider{font-size:11px;font-weight:700;color:var(--gold-dark);letter-spacing:.6px;border-top:1px solid var(--line);padding-top:17px;margin-top:4px}
+.account-email-check{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;padding:15px;background:#faf6ed;border:1px solid #eee4d2;border-radius:10px}
+.account-email-check p{grid-column:1/-1;margin:0;font-size:11px;line-height:1.5;color:#756950}
+.account-form-actions{display:flex;justify-content:flex-end;border-top:1px solid var(--line);padding-top:18px}
 .account-help{margin:26px 0 0;padding:13px 15px;border:1px solid #eee4d2;border-radius:9px;background:#faf6ed;color:#756950;font-size:12px;line-height:1.6}
 .account-services-heading{padding:3px 2px 17px}
 .account-services-heading h2{font-family:'Playfair Display',Georgia,serif;font-size:24px;margin:7px 0 5px}
@@ -764,8 +782,8 @@ text-align:center}
 .account-service p{font-size:11px;line-height:1.5;color:var(--muted);margin:0}
 .account-service-status{font-size:10px;font-weight:700;color:#806c49;background:#f5f0e7;padding:7px 9px;border-radius:20px;white-space:nowrap}
 .account-scope-note{font-size:11px;line-height:1.6;color:#766953;border-left:3px solid var(--gold);padding:8px 0 8px 13px;margin:16px 2px 0}
-@media(max-width:1000px){.account-layout{grid-template-columns:1fr}}
-@media(max-width:600px){.account-panel{padding:20px}.account-service{grid-template-columns:42px minmax(0,1fr)}.account-service-status{grid-column:2;justify-self:start}}
+@media(max-width:1100px){.account-layout{grid-template-columns:1fr}}
+@media(max-width:600px){.account-panel{padding:20px}.account-form,.account-email-check,.auth-register-form{grid-template-columns:1fr}.account-service{grid-template-columns:42px minmax(0,1fr)}.account-service-status{grid-column:2;justify-self:start}.account-form-actions .button{width:100%}}
 @media(max-width:900px){.user-create-layout{grid-template-columns:1fr}.user-create-guide{order:-1}}
 @media(max-width:700px){.user-form-heading{align-items:flex-start;flex-direction:column}.user-form-panel{padding:18px}.user-form-actions .button{width:100%}}
 @media(max-width:700px){.filter-row>input{width:100%}.detail-grid{grid-template-columns:1fr}.auth-panel{padding:24px}}
