@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from './api';
-import Sidebar from './components/layout/Sidebar';
+import Sidebar, { navigationFor } from './components/layout/Sidebar';
 import Topbar from './components/layout/Topbar';
 import Dashboard from './features/dashboard/DashboardPage';
 import ReservationsPage, { ReservationModal } from './features/reservations/ReservationsPage';
@@ -48,6 +48,7 @@ function App() {
   useEffect(() => {
     api.me().then((currentUser) => {
       setUser(currentUser);
+      setActivePage(currentUser.role === 'cliente' ? 'reservas' : 'inicio');
       refresh(currentUser).catch((error) => notify(error.message));
     }).catch((error) => {
       if (error.status !== 401) notify(error.message);
@@ -76,6 +77,7 @@ function App() {
   };
 
   const goTo = (page) => {
+    if (!navigationFor(user.role).some((item) => item.id === page)) return;
     setActivePage(page);
     setMobileNavOpen(false);
   };
@@ -203,7 +205,7 @@ function App() {
     <div className="main-column">
       <Topbar activePage={activePage} user={user} onOpenNav={() => setMobileNavOpen(true)} />
       <main className="content-area">
-        {activePage === 'inicio' && <Dashboard reservations={reservations} tasks={tasks} users={users} user={user} onNavigate={goTo} onRefresh={() => refresh()} onReservationDetail={setReservationDetailId} onNewReservation={() => setReservationModal(emptyReservation(user))} />}
+        {activePage === 'inicio' && user.role !== 'cliente' && <Dashboard reservations={reservations} tasks={tasks} users={users} user={user} onNavigate={goTo} onRefresh={() => refresh()} onReservationDetail={setReservationDetailId} onNewReservation={() => setReservationModal(emptyReservation(user))} />}
         {activePage === 'reservas' && <ReservationsPage reservations={reservations} cancellationRequests={cancellationRequests} user={user} onRefresh={() => refresh()} onNew={() => setReservationModal(emptyReservation(user))} onDetail={setReservationDetailId} onEdit={(item) => setReservationModal({ ...item })} onCancel={cancelReservation} onApproveCancellation={approveCancellation} />}
         {activePage === 'tareas' && user.role !== 'cliente' && <TasksPage tasks={tasks} reservations={reservations} user={user} users={users} onRefresh={() => refresh()} onNew={() => setTaskModal({ title: '', assignedUserId: '', reservationId: '' })} onEdit={(item) => setTaskModal({ ...item })} onStatus={updateTaskStatus} onDelete={deleteTask} onReassign={reassignTask} onRequestCompletion={requestTaskCompletion} onReviewCompletion={reviewTaskCompletion} onReservationDetail={setReservationDetailId} />}
         {activePage === 'menu' && <MenuPage user={user} reservations={reservations} onNavigate={goTo} onCatalogChanged={() => refresh()} />}

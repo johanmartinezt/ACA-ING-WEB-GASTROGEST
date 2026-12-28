@@ -409,6 +409,9 @@ async function main() {
     if (updatedTask.status !== 200) throw new Error('No se pudo actualizar la tarea.');
     const listed = await call('/reservations', 'GET', null, client.cookie);
     if (!listed.body.some((item) => item.id === ids[0])) throw new Error('La reserva no aparece en el listado.');
+    if (listed.body.some((item) => item.id === staffCreated.body.id || item.id === anotherStaffReservation.body.id)) {
+      throw new Error('El cliente vio reservas creadas por otra cuenta.');
+    }
     const directCancellation = await call(`/reservations/${ids[0]}`, 'DELETE', null, client.cookie);
     if (directCancellation.status !== 403) throw new Error('El cliente pudo cancelar directamente.');
     const requested = await call(`/reservations/${ids[0]}/cancellation-request`, 'POST', null, client.cookie);
@@ -443,6 +446,10 @@ async function main() {
     const savedRequest = requests.body.find((item) => item.id === requested.body.id);
     if (savedRequest?.status !== 'Aprobada' || savedRequest.penaltyAmount !== 15000) {
       throw new Error('No se conservó la penalización aprobada.');
+    }
+    const clientHistory = await call('/reservations', 'GET', null, client.cookie);
+    if (!clientHistory.body.some((item) => item.id === ids[0] && item.status === 'Cancelada')) {
+      throw new Error('El cliente no ve su reserva cancelada en el historial.');
     }
     const replacement = await call('/reservations', 'POST', reservation, client.cookie);
     if (replacement.status !== 201) throw new Error('No se liberó el horario después de cancelar.');
