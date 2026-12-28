@@ -18,7 +18,6 @@ export const api = {
   register: (value) => request('/auth/register', { method: 'POST', body: JSON.stringify(value) }),
   login: (value) => request('/auth/login', { method: 'POST', body: JSON.stringify(value) }),
   logout: () => request('/auth/logout', { method: 'POST' }),
-  changePassword: (value) => request('/auth/password', { method: 'PATCH', body: JSON.stringify(value) }),
   catalog: (date) => request(`/catalog${date ? `?date=${encodeURIComponent(date)}` : ''}`),
   saveDailyLimit: (id, date, limit) => request(`/catalog/${id}/daily-limit`, {
     method: 'PUT', body: JSON.stringify({ date, limit }),

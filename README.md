@@ -47,6 +47,8 @@ La interfaz usa `/api` mediante el proxy de React hacia `http://localhost:4000`.
 
 El esquema carga productos iniciales del catálogo. Administración configura sus cupos antes de admitir solicitudes anticipadas. No carga reservas ni tareas de demostración. Los empleados solo ven las tareas que tienen asignadas y las reservas relacionadas, incluidos sus productos solicitados. La finalización de una tarea requiere solicitud del empleado y revisión administrativa antes de completar la reserva.
 
+Mi cuenta muestra los datos registrados y presenta la edición del perfil, la seguridad con verificación por correo y los métodos de pago como funciones futuras. Estas acciones no están habilitadas; no se almacenan métodos de pago ni se cambia la contraseña desde la API en esta versión académica.
+
 ## Modelo de datos
 
 El esquema vigente está en [`backend/src/database/schema.sql`](backend/src/database/schema.sql). El documento [`docs/modelo_datos.md`](docs/modelo_datos.md) conserva el diseño inicial; consulta las migraciones para los cambios posteriores. Las rutas y la prueba de integración local están documentadas en [`backend/README.md`](backend/README.md).

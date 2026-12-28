@@ -51,21 +51,9 @@ router.post('/login', accessLimit, wrap(async (request, response) => {
 }));
 
 router.get('/me', requireUser, (request, response) => response.json(request.user));
-router.patch('/password', requireUser, wrap(async (request, response) => {
-  const input = request.body || {};
-  const currentPassword = String(input.currentPassword || '');
-  const newPassword = String(input.newPassword || '');
-  if (!currentPassword || newPassword.length < 8 || newPassword.length > 72) {
-    return response.status(400).json({ error: 'La nueva contraseña debe tener entre 8 y 72 caracteres.' });
-  }
-  const [rows] = await pool.execute('SELECT password_hash FROM users WHERE id=?', [request.user.id]);
-  if (!await bcrypt.compare(currentPassword, rows[0].password_hash)) {
-    return response.status(400).json({ error: 'La contraseña actual no coincide.' });
-  }
-  const hash = await bcrypt.hash(newPassword, 12);
-  await pool.execute('UPDATE users SET password_hash=? WHERE id=?', [hash, request.user.id]);
-  response.sendStatus(204);
-}));
+router.patch('/password', requireUser, (_request, response) => {
+  response.status(410).json({ error: 'El cambio de contraseña no está disponible en esta versión.' });
+});
 router.post('/logout', (_request, response) => {
   endSession(response);
   response.sendStatus(204);

@@ -25,6 +25,7 @@ Si la API responde en `/api/health` pero las reservas no cargan, comprueba que M
 | PUT | `/api/catalog/:id/daily-limit` | Administración fija el cupo excepcional de un día |
 | GET | `/api/reservations` | Listar reservas propias; el empleado solo ve las que tienen tareas asignadas a él |
 | POST | `/api/reservations` | Crear reserva; solo cliente o superadministrador |
+| PATCH | `/api/auth/password` | Responde 410: el cambio de contraseña está deshabilitado en esta versión |
 | PUT | `/api/reservations/:id` | Editar reserva |
 | DELETE | `/api/reservations/:id` | Devuelve 409; las cancelaciones se gestionan mediante solicitud y aprobación |
 | GET | `/api/cancellation-requests` | Consultar solicitudes propias; el empleado solo ve las de reservas asignadas y administración ve todas |

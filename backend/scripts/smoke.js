@@ -613,22 +613,18 @@ async function main() {
         afterResolution.body.menuHistory.at(-1)?.action !== 'Retirado') {
       throw new Error('La reserva conserva el producto retirado o no registra su historial.');
     }
-    const incorrectPassword = await call('/auth/password', 'PATCH', {
-      currentPassword: 'ClaveIncorrecta123', newPassword: 'PruebaSegura456',
-    }, login.cookie);
-    if (incorrectPassword.status !== 400) throw new Error('Se aceptó una contraseña actual incorrecta.');
-    const changedPassword = await call('/auth/password', 'PATCH', {
+    const disabledPasswordChange = await call('/auth/password', 'PATCH', {
       currentPassword: 'PruebaSegura123', newPassword: 'PruebaSegura456',
     }, login.cookie);
-    if (changedPassword.status !== 204) throw new Error('No se pudo cambiar la contraseña del empleado.');
-    const oldPasswordLogin = await call('/auth/login', 'POST', {
+    if (disabledPasswordChange.status !== 410) throw new Error('El cambio de contraseña sigue disponible.');
+    const currentPasswordLogin = await call('/auth/login', 'POST', {
       email: `empleado-${suffix}@example.test`, password: 'PruebaSegura123',
     });
-    if (oldPasswordLogin.status !== 401) throw new Error('La contraseña anterior todavía inicia sesión.');
-    const newPasswordLogin = await call('/auth/login', 'POST', {
+    if (currentPasswordLogin.status !== 200) throw new Error('El intento de cambio alteró la contraseña vigente.');
+    const unusedPasswordLogin = await call('/auth/login', 'POST', {
       email: `empleado-${suffix}@example.test`, password: 'PruebaSegura456',
     });
-    if (newPasswordLogin.status !== 200) throw new Error('La nueva contraseña no inicia sesión.');
+    if (unusedPasswordLogin.status !== 401) throw new Error('Se activó una contraseña no autorizada.');
     console.log('API y MySQL: cuentas, permisos, reservas, tareas y catálogo OK.');
   } finally {
     try {

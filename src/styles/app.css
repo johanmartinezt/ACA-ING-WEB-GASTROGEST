@@ -745,17 +745,27 @@ text-align:center}
 .user-create-guide h3{font-family:'Playfair Display',Georgia,serif;font-size:21px;margin:10px 0}
 .user-create-guide-note{border-top:1px solid #e8ddca;padding-top:14px;margin-top:21px;font-size:11px;color:#766953;line-height:1.5}
 .form-success{padding:10px 12px;border-radius:8px;background:var(--sage-pale);color:var(--sage);font-size:12px}
-.account-panel{padding:26px;max-width:680px}
-.account-panel-heading{display:flex;align-items:center;gap:15px;padding-bottom:22px;margin-bottom:22px;border-bottom:1px solid var(--line)}
-.account-panel-heading h2{font-family:'Playfair Display',Georgia,serif;margin:0 0 3px;font-size:22px}
+.account-layout{display:grid;grid-template-columns:minmax(300px,1fr) minmax(360px,1.15fr);gap:22px;max-width:1160px;align-items:start}
+.account-panel{padding:28px;background:linear-gradient(150deg,#fff 65%,#fffbf3)}
+.account-panel-heading{display:flex;align-items:center;gap:16px;padding-bottom:25px;margin-bottom:25px;border-bottom:1px solid var(--line)}
+.account-panel-heading h2{font-family:'Playfair Display',Georgia,serif;margin:5px 0 3px;font-size:25px;overflow-wrap:anywhere}
 .account-panel-heading p{margin:0;color:var(--muted);font-size:12px}
-.account-avatar{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;background:#f5e6c6;color:#8a641f;font-size:21px;font-weight:700}
-.account-help{margin:22px 0 0;padding:12px 14px;border-radius:9px;background:#faf6ed;color:#756950;font-size:12px;line-height:1.5}
-.account-security{border-top:1px solid var(--line);margin-top:22px;padding-top:17px}
-.account-security summary{cursor:pointer;font-weight:600;font-size:13px;color:#6f5a35}
-.account-security>p{font-size:12px;color:var(--muted);margin:12px 0}
-.account-security .auth-form{max-width:420px;margin-top:15px}
-.account-security-message{font-size:12px;color:#6f5a35;margin:0}
+.account-eyebrow{color:var(--gold-dark);font-size:10px;font-weight:700;letter-spacing:1.4px}
+.account-avatar{width:60px;height:60px;flex:0 0 60px;border-radius:17px;display:grid;place-items:center;background:#f5e6c6;color:#8a641f;font-size:25px;font-weight:700}
+.account-panel .detail-grid{gap:24px 16px}
+.account-help{margin:26px 0 0;padding:13px 15px;border:1px solid #eee4d2;border-radius:9px;background:#faf6ed;color:#756950;font-size:12px;line-height:1.6}
+.account-services-heading{padding:3px 2px 17px}
+.account-services-heading h2{font-family:'Playfair Display',Georgia,serif;font-size:24px;margin:7px 0 5px}
+.account-services-heading p{font-size:12px;line-height:1.5;color:var(--muted);margin:0}
+.account-services-grid{display:grid;gap:11px}
+.account-service{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:14px;padding:18px 19px}
+.account-service-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:var(--gold-pale);color:var(--gold-dark)}
+.account-service h3{font-size:14px;margin:0 0 4px}
+.account-service p{font-size:11px;line-height:1.5;color:var(--muted);margin:0}
+.account-service-status{font-size:10px;font-weight:700;color:#806c49;background:#f5f0e7;padding:7px 9px;border-radius:20px;white-space:nowrap}
+.account-scope-note{font-size:11px;line-height:1.6;color:#766953;border-left:3px solid var(--gold);padding:8px 0 8px 13px;margin:16px 2px 0}
+@media(max-width:1000px){.account-layout{grid-template-columns:1fr}}
+@media(max-width:600px){.account-panel{padding:20px}.account-service{grid-template-columns:42px minmax(0,1fr)}.account-service-status{grid-column:2;justify-self:start}}
 @media(max-width:900px){.user-create-layout{grid-template-columns:1fr}.user-create-guide{order:-1}}
 @media(max-width:700px){.user-form-heading{align-items:flex-start;flex-direction:column}.user-form-panel{padding:18px}.user-form-actions .button{width:100%}}
 @media(max-width:700px){.filter-row>input{width:100%}.detail-grid{grid-template-columns:1fr}.auth-panel{padding:24px}}
