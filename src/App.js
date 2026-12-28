@@ -17,6 +17,7 @@ function App() {
   const [reservations, setReservations] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [users, setUsers] = useState([]);
+  const [cancellationRequests, setCancellationRequests] = useState([]);
   const [activePage, setActivePage] = useState('inicio');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [reservationModal, setReservationModal] = useState(null);
@@ -32,14 +33,16 @@ function App() {
   const refresh = async (currentUser = user) => {
     const staff = currentUser.role !== 'cliente';
     const manager = ['administrador', 'superadmin'].includes(currentUser.role);
-    const [nextReservations, nextTasks, nextUsers] = await Promise.all([
+    const [nextReservations, nextTasks, nextUsers, nextCancellations] = await Promise.all([
       api.reservations(),
       staff ? api.tasks() : Promise.resolve([]),
       manager ? api.users() : Promise.resolve([]),
+      api.cancellationRequests(),
     ]);
     setReservations(nextReservations);
     setTasks(nextTasks);
     setUsers(nextUsers);
+    setCancellationRequests(nextCancellations);
   };
 
   useEffect(() => {
@@ -65,6 +68,7 @@ function App() {
       setReservations([]);
       setTasks([]);
       setUsers([]);
+      setCancellationRequests([]);
       setMobileNavOpen(false);
     } catch (error) {
       notify(error.message);
@@ -89,12 +93,28 @@ function App() {
   };
 
   const cancelReservation = async (id) => {
+    if (!['cliente', 'superadmin'].includes(user.role)) {
+      notify('No tienes permiso para solicitar la cancelación.');
+      return;
+    }
+
     try {
-      await api.cancelReservation(id);
+      await api.requestCancellation(id);
       await refresh();
-      notify('Reserva cancelada');
+      notify('Solicitud de cancelación enviada');
     } catch (error) {
       notify(error.message);
+    }
+  };
+
+  const approveCancellation = async (id, value) => {
+    try {
+      await api.approveCancellation(id, value);
+      await refresh();
+      notify('Cancelación aprobada');
+      return '';
+    } catch (error) {
+      return error.message;
     }
   };
 
@@ -121,6 +141,39 @@ function App() {
     }
   };
 
+  const requestTaskCompletion = async (id) => {
+    try {
+      await api.requestTaskCompletion(id);
+      await refresh();
+      notify('Finalización enviada para revisión');
+    } catch (error) {
+      notify(error.message);
+    }
+  };
+
+  const reviewTaskCompletion = async (id, approved) => {
+    try {
+      await api.reviewTaskCompletion(id, approved);
+      await refresh();
+      notify(approved ? 'Tarea confirmada' : 'Tarea devuelta al empleado');
+    } catch (error) {
+      notify(error.message);
+    }
+  };
+
+  const completeReservation = async (id) => {
+    try {
+      const reservation = await api.reservation(id);
+      await api.saveReservation({ ...reservation, status: 'Completada' });
+      await refresh();
+      setReservationDetailId(null);
+      notify('Reserva completada');
+      return '';
+    } catch (error) {
+      return error.message;
+    }
+  };
+
   const deleteTask = async (id) => {
     try {
       await api.deleteTask(id);
@@ -128,6 +181,17 @@ function App() {
       notify('Tarea eliminada');
     } catch (error) {
       notify(error.message);
+    }
+  };
+
+  const reassignTask = async (id, userId) => {
+    try {
+      await api.reassignTask(id, userId);
+      await refresh();
+      notify('Tarea reasignada');
+      return '';
+    } catch (error) {
+      return error.message;
     }
   };
 
@@ -139,17 +203,17 @@ function App() {
     <div className="main-column">
       <Topbar activePage={activePage} user={user} onOpenNav={() => setMobileNavOpen(true)} />
       <main className="content-area">
-        {activePage === 'inicio' && <Dashboard reservations={reservations} tasks={tasks} users={users} user={user} onNavigate={goTo} onNewReservation={() => setReservationModal(emptyReservation(user))} />}
-        {activePage === 'reservas' && <ReservationsPage reservations={reservations} user={user} onNew={() => setReservationModal(emptyReservation(user))} onDetail={setReservationDetailId} onEdit={(item) => setReservationModal({ ...item })} onCancel={cancelReservation} />}
-        {activePage === 'tareas' && user.role !== 'cliente' && <TasksPage tasks={tasks} reservations={reservations} onNew={() => setTaskModal({ title: '', responsible: '', reservationId: '' })} onEdit={(item) => setTaskModal({ ...item })} onStatus={updateTaskStatus} onDelete={deleteTask} />}
-        {activePage === 'menu' && <MenuPage user={user} />}
+        {activePage === 'inicio' && <Dashboard reservations={reservations} tasks={tasks} users={users} user={user} onNavigate={goTo} onRefresh={() => refresh()} onReservationDetail={setReservationDetailId} onNewReservation={() => setReservationModal(emptyReservation(user))} />}
+        {activePage === 'reservas' && <ReservationsPage reservations={reservations} cancellationRequests={cancellationRequests} user={user} onRefresh={() => refresh()} onNew={() => setReservationModal(emptyReservation(user))} onDetail={setReservationDetailId} onEdit={(item) => setReservationModal({ ...item })} onCancel={cancelReservation} onApproveCancellation={approveCancellation} />}
+        {activePage === 'tareas' && user.role !== 'cliente' && <TasksPage tasks={tasks} reservations={reservations} user={user} users={users} onRefresh={() => refresh()} onNew={() => setTaskModal({ title: '', assignedUserId: '', reservationId: '' })} onEdit={(item) => setTaskModal({ ...item })} onStatus={updateTaskStatus} onDelete={deleteTask} onReassign={reassignTask} onRequestCompletion={requestTaskCompletion} onReviewCompletion={reviewTaskCompletion} onReservationDetail={setReservationDetailId} />}
+        {activePage === 'menu' && <MenuPage user={user} reservations={reservations} onNavigate={goTo} onCatalogChanged={() => refresh()} />}
         {activePage === 'cuenta' && <AccountPage user={user} />}
-        {activePage === 'usuarios' && ['administrador', 'superadmin'].includes(user.role) && <UsersPage user={user} users={users} onRefresh={() => refresh(user)} />}
+        {activePage === 'usuarios' && ['administrador', 'superadmin'].includes(user.role) && <UsersPage user={user} users={users} tasks={tasks} onRefresh={() => refresh(user)} />}
       </main>
     </div>
     {reservationModal && <ReservationModal value={reservationModal} user={user} onClose={() => setReservationModal(null)} onSave={saveReservation} />}
-    {reservationDetailId && <ReservationDetail id={reservationDetailId} onClose={() => setReservationDetailId(null)} />}
-    {taskModal && <TaskModal value={taskModal} reservations={reservations.filter((item) => item.status !== 'Cancelada' && item.status !== 'No asistió' || item.id === taskModal.reservationId)} onClose={() => setTaskModal(null)} onSave={saveTask} />}
+    {reservationDetailId && <ReservationDetail id={reservationDetailId} user={user} onComplete={completeReservation} onClose={() => setReservationDetailId(null)} />}
+    {taskModal && <TaskModal value={taskModal} users={users} reservations={reservations.filter((item) => item.status !== 'Cancelada' && item.status !== 'No asistió' || item.id === taskModal.reservationId)} onClose={() => setTaskModal(null)} onSave={saveTask} />}
     {toast && <div className="toast" role="status">{toast}</div>}
   </div>;
 }

@@ -26,6 +26,7 @@ export const emptyReservation = (user) => ({
   type: 'Mesa',
   resource: '',
   decorations: [],
+  menuItems: [],
   notes: '',
   status: 'Pendiente',
 });

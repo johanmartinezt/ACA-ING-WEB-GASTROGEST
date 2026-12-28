@@ -3,6 +3,10 @@ const pool = require('../database/pool');
 const authRoutes = require('./auth');
 const userRoutes = require('./users');
 const catalogRoutes = require('./catalog');
+const cancellationRoutes = require('./cancellations');
+const { selectOwner, syncAutomaticTasks } = require('../services/assignments');
+const { existingSelection, validateSelection, replaceSelection } = require('../services/menu-selection');
+const { recordMenuChanges, recordMenuRelease, getMenuHistory } = require('../services/menu-history');
 const { requireUser, requireRoles } = require('../middleware/auth');
 const {
   currentBusinessDateTime,
@@ -37,6 +41,7 @@ router.get('/health', (_req, res) => res.json({ status: 'ok', service: 'gastroge
 router.use('/auth', authRoutes);
 router.use('/catalog', catalogRoutes);
 router.use('/users', userRoutes);
+router.use(cancellationRoutes);
 router.use(requireUser);
 
 async function markExpiredReservations() {
@@ -46,7 +51,11 @@ async function markExpiredReservations() {
     UPDATE reservations r
     JOIN spaces s ON s.id = r.space_id
     SET r.status='No asistió'
-    WHERE r.status IN ('Pendiente', 'Confirmada')
+    WHERE r.status='Pendiente'
+      AND NOT EXISTS (
+        SELECT 1 FROM cancellation_requests c
+        WHERE c.reservation_id=r.id AND c.status='Pendiente'
+      )
       AND (
         (s.type='Mesa' AND DATE_ADD(
           TIMESTAMP(r.reservation_date, r.reservation_time),
@@ -65,6 +74,10 @@ async function findReservations(user, id) {
     filters.push('r.customer_user_id=?');
     values.push(user.id);
   }
+  if (user.role === 'empleado') {
+    filters.push('EXISTS (SELECT 1 FROM tasks own WHERE own.reservation_id=r.id AND own.assigned_user_id=?)');
+    values.push(user.id);
+  }
   if (id) {
     filters.push('r.id=?');
     values.push(id);
@@ -72,14 +85,38 @@ async function findReservations(user, id) {
   const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
   const [rows] = await pool.query(`SELECT r.id, r.customer_name AS name, r.customer_phone AS phone,
     r.reservation_date AS date, r.reservation_time AS time, r.guests, r.status, r.notes,
+    owner.name AS ownerName,
     s.name AS resource, s.type, GROUP_CONCAT(d.name ORDER BY d.id SEPARATOR '|') AS decorations
     FROM reservations r JOIN spaces s ON s.id=r.space_id
+    LEFT JOIN users owner ON owner.id=r.owner_user_id
     LEFT JOIN reservation_decorations rd ON rd.reservation_id=r.id
     LEFT JOIN decorations d ON d.id=rd.decoration_id
     ${where}
     GROUP BY r.id, s.id ORDER BY r.reservation_date DESC, r.reservation_time DESC, r.id DESC`, values);
 
   const today = currentBusinessDateTime().date;
+
+  const ids = rows.map((row) => row.id);
+  const [menuRows] = ids.length ? await pool.query(`SELECT rmi.reservation_id AS reservationId,
+    rmi.menu_item_id AS itemId, rmi.quantity, rmi.name_snapshot AS name,
+    rmi.unit_price_snapshot AS price, r.status AS reservationStatus,
+    m.available AS currentAvailable,
+    COALESCE(d.daily_limit, m.daily_limit) AS currentLimit
+    FROM reservation_menu_items rmi
+    JOIN reservations r ON r.id=rmi.reservation_id
+    JOIN menu_items m ON m.id=rmi.menu_item_id
+    LEFT JOIN menu_daily_limits d ON d.menu_item_id=m.id AND d.service_date=r.reservation_date
+    WHERE rmi.reservation_id IN (?) ORDER BY rmi.menu_item_id`, [ids]) : [[]];
+  const menuByReservation = new Map();
+  for (const item of menuRows) {
+    const key = String(item.reservationId);
+    if (!menuByReservation.has(key)) menuByReservation.set(key, []);
+    menuByReservation.get(key).push({ itemId: String(item.itemId), quantity: Number(item.quantity),
+      name: item.name, price: item.price === null ? null : Number(item.price),
+      reviewReason: !['Pendiente', 'Confirmada'].includes(item.reservationStatus) ? null :
+        !item.currentAvailable ? 'Producto desactivado' :
+          item.currentLimit === null ? 'Sin cupo configurado' : null });
+  }
 
   return rows.map((row) => {
     const date = String(row.date).slice(0, 10);
@@ -89,6 +126,7 @@ async function findReservations(user, id) {
       date,
       time: row.time.slice(0, 5),
       decorations: row.decorations ? row.decorations.split('|') : [],
+      menuItems: menuByReservation.get(String(row.id)) || [],
     };
 
     if (user.role !== 'cliente') return reservation;
@@ -201,7 +239,8 @@ router.get('/reservations/availability', wrap(async (req, res) => {
     if (
       !rows.length ||
       (req.user.role === 'cliente' &&
-        String(rows[0].customer_user_id) !== req.user.id)
+        String(rows[0].customer_user_id) !== req.user.id) ||
+      req.user.role === 'empleado'
     ) {
       throw fail(404, 'Reserva no encontrada.');
     }
@@ -226,22 +265,39 @@ router.get('/reservations/:id', wrap(async (req, res) => {
 
   const [reservation] = await findReservations(req.user, req.params.id);
   if (!reservation) throw fail(404, 'Reserva no encontrada.');
+  reservation.menuHistory = await getMenuHistory(pool, req.params.id, req.user.role);
 
   if (req.user.role !== 'cliente') {
     const [tasks] = await pool.execute(
-      'SELECT id, title, responsible, status FROM tasks WHERE reservation_id=? ORDER BY id DESC',
-      [req.params.id],
+      `SELECT id, title, responsible, status, task_kind AS taskKind,
+        assigned_user_id AS assignedUserId, completion_requested_at AS completionRequestedAt
+       FROM tasks WHERE reservation_id=?
+       ${req.user.role === 'empleado' ? 'AND assigned_user_id=?' : ''} ORDER BY id DESC`,
+      req.user.role === 'empleado' ? [req.params.id, req.user.id] : [req.params.id],
     );
-    reservation.tasks = tasks.map((task) => ({ ...task, id: String(task.id) }));
+    reservation.tasks = tasks.map((task) => ({
+      ...task,
+      id: String(task.id),
+      assignedUserId: task.assignedUserId ? String(task.assignedUserId) : null,
+      completionRequested: Boolean(task.completionRequestedAt),
+      completionRequestedAt: undefined,
+    }));
   }
 
   res.json(reservation);
 }));
 
 router.use('/tasks', requireRoles('empleado', 'administrador', 'superadmin'));
-router.get('/tasks', wrap(async (_req, res) => {
-  const [rows] = await pool.query('SELECT id, reservation_id AS reservationId, title, responsible, status FROM tasks ORDER BY id DESC');
-  res.json(rows.map((row) => ({ ...row, id: String(row.id), reservationId: String(row.reservationId) })));
+router.get('/tasks', wrap(async (req, res) => {
+  const [rows] = await pool.query(`
+    SELECT t.id, t.reservation_id AS reservationId, t.title, t.responsible,
+      t.status, t.assigned_user_id AS assignedUserId, t.task_kind AS taskKind,
+      r.status AS reservationStatus, t.completion_requested_at AS completionRequestedAt
+    FROM tasks t JOIN reservations r ON r.id=t.reservation_id
+    ${req.user.role === 'empleado' ? 'WHERE t.assigned_user_id=?' : ''}
+    ORDER BY t.id DESC
+  `, req.user.role === 'empleado' ? [req.user.id] : []);
+  res.json(rows.map((row) => ({ ...row, id: String(row.id), reservationId: String(row.reservationId), assignedUserId: row.assignedUserId ? String(row.assignedUserId) : null, completionRequested: Boolean(row.completionRequestedAt) })));
 }));
 
 function normalizeReservationInput(value) {
@@ -259,25 +315,26 @@ function normalizeReservationInput(value) {
 
 function validateReservationFields(data) {
   const { input, name, phone, notes, guests, decorations } = data;
-
-  const validations = [
-    name.length > 0 && name.length <= 120,
-    phone.length > 0 && phone.length <= 30,
-    notes.length <= 1000,
-    isValidDate(input.date) &&
-      reservationTimePattern.test(input.time || ''),
-    Number.isInteger(guests) && guests >= 1 && guests <= 65535,
-    reservationStatuses.has(input.status),
-    Array.isArray(decorations) &&
-      decorations.every((item) => typeof item === 'string'),
-  ];
-
-  if (validations.includes(false)) {
-    throw fail(400, 'Revisa los datos de la reserva.');
+  if (!name || name.length > 120) throw fail(400, 'Indica un nombre de hasta 120 caracteres.');
+  if (!phone || phone.length > 30) throw fail(400, 'Indica un teléfono de hasta 30 caracteres.');
+  if (notes.length > 1000) throw fail(400, 'Las notas no pueden superar 1000 caracteres.');
+  if (!isValidDate(input.date) || !reservationTimePattern.test(input.time || '')) {
+    throw fail(400, 'Indica una fecha y hora válidas.');
+  }
+  if (!Number.isInteger(guests) || guests < 1 || guests > 65535) {
+    throw fail(400, 'El número de personas debe ser un entero positivo.');
+  }
+  if (!reservationStatuses.has(input.status)) throw fail(400, 'Selecciona un estado válido.');
+  if (!Array.isArray(decorations) || !decorations.every((item) => typeof item === 'string')) {
+    throw fail(400, 'Selecciona decoraciones válidas.');
   }
 }
 
 async function loadAndValidateSpace(connection, resource, type, guests, decorations) {
+  if (typeof resource !== 'string' || !resource.trim() ||
+      !['Mesa', 'Salón de eventos'].includes(type)) {
+    throw fail(400, 'Selecciona un espacio válido.');
+  }
   const [spaces] = await connection.execute(`
     SELECT id, type, capacity, allows_additional_decor
     FROM spaces
@@ -300,6 +357,40 @@ async function loadAndValidateSpace(connection, resource, type, guests, decorati
   }
 
   return space;
+}
+
+function validateReservationStatus(existing, nextStatus, role) {
+  if (!existing) {
+    if (!['Pendiente', 'Confirmada'].includes(nextStatus)) {
+      throw fail(400, 'Una reserva nueva debe quedar Pendiente o Confirmada.');
+    }
+    return;
+  }
+
+  if (['Cancelada', 'Completada', 'No asistió'].includes(existing.status)) {
+    throw fail(409, 'Esta reserva ya tiene un estado final y no puede cambiarse.');
+  }
+
+  if (nextStatus === 'Cancelada') {
+    throw fail(
+      409,
+      'La reserva solo puede cancelarse al aprobar una solicitud de cancelación.',
+    );
+  }
+
+  if (nextStatus === 'No asistió') {
+    if (!['administrador', 'superadmin'].includes(role)) {
+      throw fail(403, 'Solo administración puede registrar la inasistencia.');
+    }
+
+    if (!isPastBusinessSchedule(existing.reservation_date, existing.reservation_time)) {
+      throw fail(409, 'Registra la inasistencia después del inicio de la reserva.');
+    }
+  }
+
+  if (nextStatus === 'Completada' && existing.status !== 'Confirmada') {
+    throw fail(409, 'Confirma la reserva antes de completarla.');
+  }
 }
 
 function hasScheduleChanged(previousSchedule, input, spaceId) {
@@ -496,9 +587,9 @@ async function saveReservationRecord(req, connection, editing, existing, payload
   } else {
     const [result] = await connection.execute(
       `INSERT INTO reservations
-        (space_id, customer_name, customer_phone, reservation_date, reservation_time, guests, status, notes, customer_user_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [...fields, req.user.role === 'cliente' ? req.user.id : null],
+        (space_id, customer_name, customer_phone, reservation_date, reservation_time, guests, status, notes, customer_user_id, owner_user_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [...fields, req.user.role === 'cliente' ? req.user.id : null, data.ownerUserId],
     );
 
     id = result.insertId;
@@ -539,6 +630,8 @@ async function writeReservation(req, res, editing) {
         }
       : req.body || {};
 
+    validateReservationStatus(existing, payload.status, req.user.role);
+
     const previousSchedule = existing ? {
       date: String(existing.reservation_date).slice(0, 10),
       time: String(existing.reservation_time).slice(0, 5),
@@ -552,6 +645,17 @@ async function writeReservation(req, res, editing) {
       previousSchedule,
       existing ? String(existing.id) : null,
     );
+    const priorMenu = await existingSelection(connection, existing?.id);
+    const requestedMenu = payload.menuItems === undefined ? priorMenu : payload.menuItems;
+    const activeMenu = !['Cancelada', 'No asistió'].includes(payload.status);
+    const selectedMenu = activeMenu
+      ? await validateSelection(connection, requestedMenu, payload.date, existing?.id,
+        priorMenu, previousSchedule?.date)
+      : null;
+    if (!editing) {
+      data.ownerUserId = await selectOwner(connection);
+      if (!data.ownerUserId) throw fail(503, 'No hay un administrador activo para recibir la reserva.');
+    }
     const id = await saveReservationRecord(
       req,
       connection,
@@ -560,6 +664,25 @@ async function writeReservation(req, res, editing) {
       payload,
       data,
     );
+    if (selectedMenu) {
+      await recordMenuChanges(connection, id, priorMenu, selectedMenu,
+        previousSchedule?.date, payload.date, req.user.id);
+      await replaceSelection(connection, id, selectedMenu);
+    } else if (existing && !['Cancelada', 'No asistió'].includes(existing.status)) {
+      await recordMenuRelease(connection, id, req.user.id);
+    }
+
+    if (['Confirmada', 'Completada'].includes(payload.status)) {
+      await syncAutomaticTasks(connection, id, payload.type, data.guests, data.decorationIds.length);
+    }
+    if (payload.status === 'Completada') {
+      const [unfinished] = await connection.execute(
+        `SELECT COUNT(*) AS total FROM tasks WHERE reservation_id=?
+         AND (status<>'Completada' OR (task_kind IS NOT NULL AND assigned_user_id IS NULL))`,
+        [id],
+      );
+      if (unfinished[0].total) throw fail(409, 'El administrador debe confirmar todas las tareas antes de completar la reserva.');
+    }
 
     await connection.commit();
     res.status(editing ? 200 : 201).json({ id: String(id) });
@@ -572,39 +695,43 @@ async function writeReservation(req, res, editing) {
 }
 
 
-router.post('/reservations', wrap((req, res) => writeReservation(req, res, false)));
-router.put('/reservations/:id', wrap((req, res) => writeReservation(req, res, true)));
-router.delete('/reservations/:id', wrap(async (req, res) => {
-  if (!validId(req.params.id)) throw fail(400, 'Identificador inválido.');
-  await markExpiredReservations();
-  if (req.user.role === 'cliente') {
-    const [rows] = await pool.execute('SELECT customer_user_id, status FROM reservations WHERE id=?', [req.params.id]);
-    if (!rows.length || String(rows[0].customer_user_id) !== req.user.id) throw fail(404, 'Reserva no encontrada.');
-    if (['Cancelada', 'Completada', 'No asistió'].includes(rows[0].status)) throw fail(403, 'Esta reserva ya no se puede cancelar.');
-  }
-  const clause = req.user.role === 'cliente' ? 'AND customer_user_id=?' : '';
-  const values = req.user.role === 'cliente' ? [req.params.id, req.user.id] : [req.params.id];
-  const [result] = await pool.execute(`UPDATE reservations SET status='Cancelada' WHERE id=? ${clause}`, values);
-  if (!result.affectedRows) throw fail(404, 'Reserva no encontrada.');
-  res.sendStatus(204);
-}));
+router.post('/reservations', requireRoles('cliente', 'superadmin'), wrap((req, res) => writeReservation(req, res, false)));
+router.put('/reservations/:id', requireRoles('cliente', 'administrador', 'superadmin'), wrap((req, res) => writeReservation(req, res, true)));
+router.delete(
+  '/reservations/:id',
+  requireRoles('administrador', 'superadmin'),
+  wrap(async (req) => {
+    if (!validId(req.params.id)) {
+      throw fail(400, 'Identificador inválido.');
+    }
+
+    throw fail(
+      409,
+      'La reserva debe cancelarse mediante una solicitud y su aprobación.',
+    );
+  }),
+);
 
 async function taskInput(value, currentReservationId = null) {
   const input = value || {};
   const title = String(input.title || '').trim();
-  const responsible = String(input.responsible || '').trim();
   const status = input.status || 'Pendiente';
 
   if (
     !validId(input.reservationId) ||
     !title ||
     title.length > 180 ||
-    !responsible ||
-    responsible.length > 120 ||
+    !validId(input.assignedUserId) ||
     !taskStatuses.includes(status)
   ) {
-    throw fail(400, 'Revisa los datos de la tarea. La persona responsable es obligatoria.');
+    throw fail(400, 'Indica una reserva, una tarea y un empleado responsable.');
   }
+
+  const [employees] = await pool.execute(
+    "SELECT id, name FROM users WHERE id=? AND role='empleado' AND active=1",
+    [input.assignedUserId],
+  );
+  if (!employees.length) throw fail(400, 'Selecciona un empleado activo.');
 
   const [reservations] = await pool.execute(
     'SELECT status FROM reservations WHERE id=?',
@@ -620,27 +747,125 @@ async function taskInput(value, currentReservationId = null) {
     throw fail(400, 'Selecciona una reserva activa.');
   }
 
-  return { title, responsible, status };
+  return { title, responsible: employees[0].name, assignedUserId: employees[0].id, status };
 }
 
-router.post('/tasks', wrap(async (req, res) => {
+router.post('/tasks', requireRoles('administrador', 'superadmin'), wrap(async (req, res) => {
   const data = await taskInput(req.body);
-  const [result] = await pool.execute('INSERT INTO tasks (reservation_id, title, responsible, status) VALUES (?, ?, ?, ?)',
-    [req.body.reservationId, data.title, data.responsible, data.status]);
+  const [result] = await pool.execute('INSERT INTO tasks (reservation_id, title, responsible, assigned_user_id, status) VALUES (?, ?, ?, ?, ?)',
+    [req.body.reservationId, data.title, data.responsible, data.assignedUserId, data.status]);
   res.status(201).json({ id: String(result.insertId) });
 }));
-router.put('/tasks/:id', wrap(async (req, res) => {
+router.patch('/tasks/:id/request-completion', requireRoles('empleado'), wrap(async (req, res) => {
   if (!validId(req.params.id)) throw fail(400, 'Identificador inválido.');
-  const [existing] = await pool.execute('SELECT reservation_id FROM tasks WHERE id=?', [req.params.id]);
+  const [tasks] = await pool.execute(`
+    SELECT t.assigned_user_id, t.status, t.completion_requested_at, r.status AS reservation_status
+    FROM tasks t JOIN reservations r ON r.id=t.reservation_id WHERE t.id=?
+  `, [req.params.id]);
+  const task = tasks[0];
+  if (!task || String(task.assigned_user_id) !== req.user.id) throw fail(404, 'Tarea no encontrada.');
+  if (task.reservation_status !== 'Confirmada' || task.status === 'Completada' || task.completion_requested_at) {
+    throw fail(409, 'Esta tarea no admite otra solicitud de finalización.');
+  }
+  const [result] = await pool.execute(`
+    UPDATE tasks SET completion_requested_at=NOW(), completion_requested_by=?
+    WHERE id=? AND assigned_user_id=? AND completion_requested_at IS NULL AND status<>'Completada'
+  `, [req.user.id, req.params.id, req.user.id]);
+  if (!result.affectedRows) throw fail(409, 'La finalización ya fue solicitada.');
+  res.json({ id: req.params.id, completionRequested: true });
+}));
+router.patch('/tasks/:id/review-completion', requireRoles('administrador', 'superadmin'), wrap(async (req, res) => {
+  if (!validId(req.params.id) || typeof req.body?.approved !== 'boolean') {
+    throw fail(400, 'Indica la tarea y si apruebas la finalización.');
+  }
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.execute(`
+      SELECT t.completion_requested_at, t.status, r.status AS reservation_status
+      FROM tasks t JOIN reservations r ON r.id=t.reservation_id
+      WHERE t.id=? FOR UPDATE
+    `, [req.params.id]);
+    if (!rows.length) throw fail(404, 'Tarea no encontrada.');
+    if (!rows[0].completion_requested_at || rows[0].status === 'Completada' ||
+        rows[0].reservation_status !== 'Confirmada') {
+      throw fail(409, 'No hay una solicitud pendiente para esta tarea.');
+    }
+    if (req.body.approved) {
+      await connection.execute(`
+        UPDATE tasks SET status='Completada', completion_reviewed_at=NOW(), completion_reviewed_by=?
+        WHERE id=?
+      `, [req.user.id, req.params.id]);
+    } else {
+      await connection.execute(`
+        UPDATE tasks SET status='En proceso', completion_requested_at=NULL,
+          completion_requested_by=NULL, completion_reviewed_at=NOW(), completion_reviewed_by=?
+        WHERE id=?
+      `, [req.user.id, req.params.id]);
+    }
+    await connection.commit();
+    res.json({ id: req.params.id, status: req.body.approved ? 'Completada' : 'En proceso' });
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}));
+router.put('/tasks/:id', requireRoles('administrador', 'superadmin'), wrap(async (req, res) => {
+  if (!validId(req.params.id)) throw fail(400, 'Identificador inválido.');
+  const [existing] = await pool.execute('SELECT reservation_id, title, responsible, assigned_user_id, task_kind FROM tasks WHERE id=?', [req.params.id]);
   if (!existing.length) throw fail(404, 'Tarea no encontrada.');
+  if (existing[0].task_kind) {
+    throw fail(403, 'Las tareas automáticas se completan mediante solicitud y revisión.');
+  }
   const data = await taskInput(req.body, existing[0].reservation_id);
-  const [result] = await pool.execute('UPDATE tasks SET reservation_id=?, title=?, responsible=?, status=? WHERE id=?',
-    [req.body.reservationId, data.title, data.responsible, data.status, req.params.id]);
+  const [result] = await pool.execute('UPDATE tasks SET reservation_id=?, title=?, responsible=?, assigned_user_id=?, status=? WHERE id=?',
+    [req.body.reservationId, data.title, data.responsible, data.assignedUserId, data.status, req.params.id]);
   if (!result.affectedRows) throw fail(404, 'Tarea no encontrada.');
   res.json({ id: req.params.id });
 }));
-router.delete('/tasks/:id', wrap(async (req, res) => {
+router.patch('/tasks/:id/assignee', requireRoles('administrador', 'superadmin'), wrap(async (req, res) => {
+  if (!validId(req.params.id) || !validId(req.body?.userId)) throw fail(400, 'Selecciona una tarea y empleado válidos.');
+  const [users] = await pool.execute(
+    "SELECT id, name, area FROM users WHERE id=? AND role='empleado' AND active=1",
+    [req.body.userId],
+  );
+  if (!users.length) throw fail(400, 'Selecciona un empleado activo.');
+  const [tasks] = await pool.execute(`
+    SELECT t.task_kind, t.status AS task_status, t.completion_requested_at,
+      s.type, r.guests, r.status AS reservation_status,
+      (SELECT COUNT(*) FROM reservation_decorations rd WHERE rd.reservation_id=r.id) AS decoration_count
+    FROM tasks t JOIN reservations r ON r.id=t.reservation_id
+    JOIN spaces s ON s.id=r.space_id WHERE t.id=?
+  `, [req.params.id]);
+  if (!tasks.length) throw fail(404, 'Tarea no encontrada.');
+  if (!['Pendiente', 'Confirmada'].includes(tasks[0].reservation_status)) {
+    throw fail(409, 'La reserva ya no está activa.');
+  }
+  if (tasks[0].task_status === 'Completada' || tasks[0].completion_requested_at) {
+    throw fail(409, 'Revisa la solicitud pendiente antes de reasignar la tarea.');
+  }
+  const areas = {
+    cocina: ['Cocina'],
+    servicio: tasks[0].type === 'Mesa' && tasks[0].guests <= 4 && !tasks[0].decoration_count
+      ? ['General', 'Servicio de mesa'] : ['Servicio de mesa'],
+    decoracion: ['Decoración'],
+    coordinacion: ['General'],
+  };
+  if (!tasks[0].task_kind || !areas[tasks[0].task_kind]?.includes(users[0].area)) {
+    throw fail(400, 'El área del empleado no corresponde a esta tarea.');
+  }
+  await pool.execute(
+    'UPDATE tasks SET assigned_user_id=?, responsible=?, assigned_at=NOW() WHERE id=?',
+    [users[0].id, users[0].name, req.params.id],
+  );
+  res.json({ id: req.params.id, assignedUserId: String(users[0].id), responsible: users[0].name });
+}));
+router.delete('/tasks/:id', requireRoles('administrador', 'superadmin'), wrap(async (req, res) => {
   if (!validId(req.params.id)) throw fail(400, 'Identificador inválido.');
+  const [tasks] = await pool.execute('SELECT task_kind FROM tasks WHERE id=?', [req.params.id]);
+  if (tasks[0]?.task_kind) throw fail(403, 'Las tareas automáticas no se eliminan manualmente.');
   const [result] = await pool.execute('DELETE FROM tasks WHERE id=?', [req.params.id]);
   if (!result.affectedRows) throw fail(404, 'Tarea no encontrada.');
   res.sendStatus(204);

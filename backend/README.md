@@ -6,7 +6,7 @@ API Express conectada a MySQL local. El esquema está en `src/database/schema.sq
 
 ## Inicio local
 
-1. Inicia MySQL y ejecuta `src/database/schema.sql` en MySQL Workbench. El script crea las cinco tablas y carga seis mesas, el salón y cuatro decoraciones. Se puede ejecutar nuevamente sin duplicar los catálogos.
+1. Inicia MySQL y ejecuta `src/database/schema.sql` en MySQL Workbench para una instalación nueva. El script crea las once tablas actuales y carga seis mesas, el salón, cuatro decoraciones y productos iniciales del menú.
 2. Ejecuta `npm install` dentro de `backend`.
 3. Copia `.env.example` a `.env` y configura `DB_PASSWORD` para tu instancia local. No compartas ese archivo ni lo subas a Git.
 4. Ejecuta `npm run smoke` para verificar lectura, escritura, reglas de reserva y limpieza de registros temporales.
@@ -20,13 +20,38 @@ Si la API responde en `/api/health` pero las reservas no cargan, comprueba que M
 
 | Método | Ruta | Acción |
 | --- | --- | --- |
-| GET | `/api/reservations` | Listar reservas |
-| POST | `/api/reservations` | Crear reserva |
+| GET | `/api/catalog?date=AAAA-MM-DD` | Consultar productos y cupos restantes para una fecha |
+| POST, PUT | `/api/catalog` y `/api/catalog/:id` | Administración gestiona productos y destacados |
+| PUT | `/api/catalog/:id/daily-limit` | Administración fija el cupo excepcional de un día |
+| GET | `/api/reservations` | Listar reservas propias; el empleado solo ve las que tienen tareas asignadas a él |
+| POST | `/api/reservations` | Crear reserva; solo cliente o superadministrador |
 | PUT | `/api/reservations/:id` | Editar reserva |
-| DELETE | `/api/reservations/:id` | Cancelar sin borrar historial |
-| GET | `/api/tasks` | Listar tareas |
-| POST | `/api/tasks` | Crear tarea asociada a reserva |
-| PUT | `/api/tasks/:id` | Editar tarea o estado |
-| DELETE | `/api/tasks/:id` | Eliminar tarea |
+| DELETE | `/api/reservations/:id` | Devuelve 409; las cancelaciones se gestionan mediante solicitud y aprobación |
+| GET | `/api/cancellation-requests` | Consultar solicitudes propias; el empleado solo ve las de reservas asignadas y administración ve todas |
+| POST | `/api/reservations/:id/cancellation-request` | Cliente solicita cancelar una reserva propia futura; superadministración puede solicitar la cancelación de cualquier reserva futura |
+| POST | `/api/cancellation-requests/:id/approve` | Personal aprueba y registra penalización |
+| GET | `/api/tasks` | Listar tareas; el empleado solo ve las asignadas a él |
+| POST | `/api/tasks` | Administración crea una tarea manual asignada a un empleado activo |
+| PUT | `/api/tasks/:id` | Administración edita una tarea manual y puede cambiar su empleado asignado |
+| PATCH | `/api/tasks/:id/request-completion` | Empleado asignado solicita revisión de finalización |
+| PATCH | `/api/tasks/:id/review-completion` | Administración confirma o devuelve la solicitud |
+| PATCH | `/api/tasks/:id/assignee` | Administración reasigna una tarea automática abierta |
+| DELETE | `/api/tasks/:id` | Administración elimina una tarea manual |
 
 El índice único de MySQL rechaza reservas activas duplicadas para el mismo espacio, fecha y hora con HTTP 409. Se validan el espacio, las decoraciones del salón, los campos obligatorios y la fecha futura. `npm run smoke` usa una fecha futura calculada, borra los registros que creó y comprueba que no quedaron reservas temporales.
+
+Para bases ya existentes, aplica `src/database/migrations/005_cancellation_requests.sql` después de las migraciones 001 a 004. La solicitud pendiente mantiene la reserva activa. Al aprobarla, el personal indica un importe en COP (puede ser 0) y su justificación; la reserva pasa a Cancelada en la misma transacción. Ni la edición de estado ni DELETE permiten cancelar directamente. El importe es un registro administrativo: no se procesa ningún pago ni se calcula una tarifa automática mientras el equipo no acuerde esa política.
+
+Después aplica `src/database/migrations/006_assignment.sql`. Antes de ejecutarla debe existir un superadministrador activo para asignar las reservas existentes. Los empleados nuevos tienen área General, Servicio de mesa, Cocina o Decoración; el superadministrador puede cambiar el área de un empleado sin tareas abiertas. Cada reserva nueva recibe un administrador activo como responsable operativo o, si no hay administradores, un superadministrador. Al confirmar una reserva se generan tareas por reglas fijas y se asignan al empleado activo del área con menor carga abierta. Toda reserva requiere Cocina. Si falta personal, la tarea queda Sin asignar y aparece destacada para administración. Las tareas automáticas no se borran manualmente; solo administrador o superadministrador puede reasignarlas. Una reserva no puede completarse con tareas obligatorias sin asignar.
+
+Después aplica `src/database/migrations/007_task_completion_review.sql` una vez sobre bases existentes. El empleado solo consulta sus tareas y las reservas relacionadas. Marcar la casilla de una tarea envía una solicitud; la tarea permanece abierta mientras administración la revisa. El administrador o superadministrador puede confirmarla o devolverla. El detalle de una reserva confirmada muestra el avance y permite completarla cuando todas sus tareas están confirmadas. Las solicitudes y revisiones guardan usuario y fecha. Las tareas automáticas no pueden completarse mediante edición directa.
+
+Las reservas pendientes vencidas pasan a `No asistió` automáticamente. Una reserva confirmada permanece activa para que el equipo pueda terminar sus tareas y cerrarla; administración registra `No asistió` de forma explícita después del inicio cuando el cliente no se presenta.
+
+Para una base existente aplica `src/database/migrations/008_menu_reservations.sql` una vez después de 007. Añade ingredientes, perfil de sabor, destacado y cupo predeterminado al catálogo; crea `menu_daily_limits` y `reservation_menu_items`. Los productos antiguos quedan sin cupo hasta que administración lo configure. Las reservas pueden llevar cero o más productos con cantidad; las reservas Pendientes, Confirmadas y Completadas ocupan cupo en su fecha. Cancelada y No asistió lo liberan. El backend bloquea el producto y valida el cupo dentro de la transacción de la reserva. El menú es una solicitud anticipada: no se procesa pago ni inventario de ingredientes.
+
+La consulta de reservas indica `reviewReason` en un producto solicitado si fue desactivado o perdió su cupo configurado. La selección histórica permanece hasta que administración acuerde una alternativa y edite la reserva. Cocina y servicio solo reciben esos avisos en sus reservas asignadas. El panel administrativo muestra reservas vigentes afectadas. La interfaz incluye un botón para actualizar datos tras cambios hechos desde otra sesión; no envía notificaciones automáticas.
+
+En una base existente, aplica `src/database/migrations/009_menu_history.sql` después de 008. La tabla `reservation_menu_history` registra cada alta, cambio de fecha o cantidad, retiro y liberación por cancelación con producto, cantidades, fechas, actor y momento. `GET /api/reservations/:id` devuelve `menuHistory` al usuario autorizado para ver esa reserva. La selección actual puede sustituirse sin perder esos eventos. La migración no reconstruye cambios anteriores que nunca se registraron.
+
+La gestión de tareas sigue los permisos acordados: administración crea, edita y elimina tareas manuales asignadas a una cuenta de empleado activa; al confirmar una reserva el sistema genera tareas automáticas obligatorias. Un empleado solo ve las asignadas y solicita su finalización. Administración confirma o devuelve esa solicitud y no elimina tareas automáticas. Las tareas manuales antiguas que solo guardaron un nombre aparecen en Tareas como pendientes de asignación para que administración las vincule a una cuenta.

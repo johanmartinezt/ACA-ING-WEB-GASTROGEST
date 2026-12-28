@@ -4,11 +4,13 @@ import Icon from '../../components/ui/Icon';
 import { PageHeading, EmptyState, StatusBadge, formatDate, Field, Modal } from '../../components/ui/Shared';
 import { DECOR_OPTIONS, todayBusinessDate } from './options';
 
-function ReservationsPage({ reservations, user, onNew, onDetail, onEdit, onCancel }) {
+function ReservationsPage({ reservations, cancellationRequests, user, onRefresh, onNew, onDetail, onEdit, onCancel, onApproveCancellation }) {
+  const canCreateReservation = ['cliente', 'superadmin'].includes(user.role);
   const [query, setQuery] = useState('');
   const [date, setDate] = useState('');
   const [type, setType] = useState('Todos');
   const [status, setStatus] = useState('Todos');
+  const [refreshError, setRefreshError] = useState('');
 
   const clearFilters = () => {
   setQuery('');
@@ -24,16 +26,30 @@ function ReservationsPage({ reservations, user, onNew, onDetail, onEdit, onCance
       (status === 'Todos' || item.status === status);
   }), [reservations, query, date, type, status]);
 
-const canEdit = (item) => user.role !== 'cliente' || item.clientCanEdit;
-  const canCancel = (item) => item.status !== 'Cancelada' && (user.role !== 'cliente' || !['Completada', 'No asistió'].includes(item.status));
+  const canEdit = (item) => ['Pendiente', 'Confirmada'].includes(item.status) &&
+    (user.role === 'cliente' ? item.clientCanEdit : ['administrador', 'superadmin'].includes(user.role));
+  const canCancel = (item) => ['Pendiente', 'Confirmada'].includes(item.status) &&
+    !cancellationRequests.some((request) => request.reservationId === item.id) &&
+    ['cliente', 'superadmin'].includes(user.role);
+  const pendingRequests = cancellationRequests.filter((request) => request.status === 'Pendiente');
 
   return <>
     <PageHeading
       eyebrow="GESTIÓN"
       title={user.role === 'cliente' ? 'Mis reservas' : 'Reservas'}
       description="Consulta y organiza las reservas de mesas y eventos."
-      action={<button className="button button-primary" onClick={onNew}><Icon name="plus" size={18} />Nueva reserva</button>}
+      action={canCreateReservation && <button className="button button-primary" onClick={onNew}><Icon name="plus" size={18} />Nueva reserva</button>}
     />
+    {user.role !== 'cliente' && pendingRequests.length > 0 && <section className="panel table-panel">
+      <h2>Solicitudes de cancelación pendientes</h2>
+      {pendingRequests.map((request) => <CancellationApproval key={request.id} request={request} onApprove={onApproveCancellation} />)}
+    </section>}
+    {cancellationRequests.some((request) => request.status === 'Aprobada') && <section className="panel table-panel">
+      <h2>Cancelaciones aprobadas</h2>
+      {cancellationRequests.filter((request) => request.status === 'Aprobada').map((request) => <p key={request.id}>
+        {request.customerName} · {request.spaceName} · {formatDate(request.reservationDate)} · Penalización: {Number(request.penaltyAmount).toLocaleString('es-CO')} COP · {request.penaltyReason}
+      </p>)}
+    </section>}
     <section className="panel table-panel">
       <div className="filter-row">
         <label className="search-field">
@@ -48,14 +64,16 @@ const canEdit = (item) => user.role !== 'cliente' || item.clientCanEdit;
           <option>Todos</option><option>Pendiente</option><option>Confirmada</option><option>Cancelada</option><option>Completada</option><option>No asistió</option>
         </select>
         <button type="button" className="button button-quiet" onClick={clearFilters}> Limpiar filtros </button>
+        <button type="button" className="button button-quiet" onClick={() => onRefresh().then(() => setRefreshError('')).catch((issue) => setRefreshError(issue.message))}>Actualizar datos</button>
       </div>
+      {refreshError && <p className="form-error" role="alert">{refreshError}</p>}
 
 
       {filtered.length === 0 ? <EmptyState
         icon="calendar"
         title={reservations.length ? 'No encontramos reservas' : 'Aún no hay reservas'}
-        description={reservations.length ? 'Prueba cambiar los filtros de búsqueda.' : 'Crea la primera reserva para empezar a organizar la agenda.'}
-        action={!reservations.length && <button className="button button-secondary" onClick={onNew}><Icon name="plus" size={16} />Crear reserva</button>}
+        description={reservations.length ? 'Prueba cambiar los filtros de búsqueda.' : 'Las reservas aparecerán aquí cuando se registren.'}
+        action={canCreateReservation && !reservations.length && <button className="button button-secondary" onClick={onNew}><Icon name="plus" size={16} />Crear reserva</button>}
       /> : <div className="table-scroll">
         <table>
           <thead><tr><th>Cliente</th><th>Fecha y hora</th><th>Tipo / espacio</th><th>Personas</th><th>Estado</th><th aria-label="Acciones" /></tr></thead>
@@ -64,11 +82,12 @@ const canEdit = (item) => user.role !== 'cliente' || item.clientCanEdit;
             <td>{formatDate(item.date)}<span className="cell-subtext">{item.time}</span>{user.role === 'cliente' && item.clientEditUntil && (<span className="cell-subtext">{item.clientCanEdit ? 'Editable hasta' : 'Plazo vencido'}{' '}{formatDate(item.clientEditUntil)}</span>)}</td>
             <td>{item.type}<span className="cell-subtext">{item.resource}</span></td>
             <td>{item.guests}</td>
-            <td><StatusBadge status={item.status} /></td>
+            <td><StatusBadge status={item.status} />{item.menuItems?.some((product) => product.reviewReason) && ['Pendiente', 'Confirmada'].includes(item.status) && <span className="cell-subtext form-error">Producto por revisar</span>}</td>
             <td><div className="row-actions">
               <button className="icon-button small" aria-label="Ver detalle de reserva" onClick={() => onDetail(item.id)}><Icon name="search" size={16} /></button>
               {canEdit(item) && <button className="icon-button small" aria-label="Editar reserva" onClick={() => onEdit(item)}><Icon name="edit" size={16} /></button>}
-              {canCancel(item) && <button className="icon-button small danger" aria-label="Cancelar reserva" onClick={() => onCancel(item.id)}><Icon name="close" size={16} /></button>}
+              {canCancel(item) && <button className="icon-button small danger" aria-label="Solicitar cancelación" title="Solicitar cancelación" onClick={() => onCancel(item.id)}><Icon name="close" size={16} /></button>}
+              {user.role === 'cliente' && cancellationRequests.some((request) => request.reservationId === item.id && request.status === 'Pendiente') && <span className="cell-subtext">Cancelación solicitada</span>}
             </div></td>
           </tr>)}</tbody>
         </table>
@@ -78,6 +97,29 @@ const canEdit = (item) => user.role !== 'cliente' || item.clientCanEdit;
   </>;
 }
 
+function CancellationApproval({ request, onApprove }) {
+  const [amount, setAmount] = useState('0');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    const issue = await onApprove(request.id, { penaltyAmount: Number(amount), penaltyReason: reason });
+    setError(issue);
+    setBusy(false);
+  }
+
+  return <form className="form-grid" onSubmit={submit}>
+    <div className="form-span"><strong>{request.customerName}</strong> · {request.spaceName} · {formatDate(request.reservationDate)} {request.reservationTime}<br />Anticipación: {request.daysNotice} días · Decoraciones: {request.decorationCount}</div>
+    <Field label="Penalización (COP)" required><input required type="number" min="0" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} /></Field>
+    <Field label="Motivo del importe" required><input required maxLength="500" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Justifica el importe, incluso si es cero" /></Field>
+    {error && <div className="form-error form-span" role="alert">{error}</div>}
+    <div className="form-span"><button className="button button-primary" disabled={busy}>{busy ? 'Aprobando...' : 'Aprobar cancelación'}</button></div>
+  </form>;
+}
+
 function ReservationModal({ value, user, onClose, onSave }) {
   const [form, setForm] = useState({ ...value });
   const [error, setError] = useState('');
@@ -85,6 +127,20 @@ function ReservationModal({ value, user, onClose, onSave }) {
   const [availableTables, setAvailableTables] = useState([]);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilityError, setAvailabilityError] = useState('');
+  const [menu, setMenu] = useState([]);
+  const [menuError, setMenuError] = useState('');
+  const [menuLoading, setMenuLoading] = useState(false);
+
+  useEffect(() => {
+    if (!form.date) { setMenu([]); setMenuError(''); setMenuLoading(false); return; }
+    let active = true;
+    setMenuLoading(true);
+    setMenuError('');
+    api.catalog(form.date).then((items) => { if (active) { setMenu(items); setMenuError(''); } })
+      .catch((issue) => { if (active) setMenuError(issue.message); })
+      .finally(() => { if (active) setMenuLoading(false); });
+    return () => { active = false; };
+  }, [form.date]);
 
   const selectedTable = availableTables.find(
     (table) => table.name === form.resource,
@@ -174,6 +230,14 @@ function ReservationModal({ value, user, onClose, onSave }) {
     ? form.decorations.filter((item) => item !== option)
     : [...form.decorations, option]);
 
+  const changeMenuQuantity = (itemId, quantity) => setForm((current) => ({
+    ...current,
+    menuItems: [
+      ...(current.menuItems || []).filter((item) => item.itemId !== itemId),
+      ...(quantity > 0 ? [{ itemId, quantity }] : []),
+    ],
+  }));
+
   async function submit(event) {
     event.preventDefault();
     setBusy(true);
@@ -261,9 +325,8 @@ if (!form.date || !form.time) {
                 <option>Confirmada</option>
               </>
             )}
-            <option>Cancelada</option>
             <option>Completada</option>
-            {form.status === 'No asistió' && <option>No asistió</option>}
+            {form.id && <option>No asistió</option>}
           </select>
         </Field>
       )}
@@ -288,13 +351,29 @@ if (!form.date || !form.time) {
         </div>
       )}
       <Field label="Notas adicionales" wide><textarea rows="3" value={form.notes} onChange={(event) => update('notes', event.target.value)} placeholder="Detalles útiles para el equipo (opcional)" /></Field>
+      <div className="form-span">
+        <span className="field-label">Productos solicitados para la reserva (opcional)</span>
+        <p>El cupo se calcula para {form.date || 'la fecha elegida'}. El consumo se paga en el establecimiento.</p>
+        {menuLoading && <p>Actualizando disponibilidad del menú...</p>}
+        {menuError && <p className="form-error" role="alert">{menuError}</p>}
+        {menu.map((item) => {
+          const quantity = Number((form.menuItems || []).find((entry) => entry.itemId === item.id)?.quantity || 0);
+          const ownQuantity = value.date === form.date
+            ? Number((value.menuItems || []).find((entry) => entry.itemId === item.id)?.quantity || 0) : 0;
+          const maximum = item.available ? (item.remaining ?? 0) + ownQuantity : ownQuantity;
+          return <div className="filter-row" key={item.id}>
+            <span>{item.name} · {item.category} · {!item.available ? 'No disponible' : item.effectiveLimit === null ? 'Sin cupo anticipado' : item.remaining === 0 ? 'Agotado para este día' : `${item.remaining} disponibles`}{quantity > 0 && (!item.available || item.effectiveLimit === null) && <strong className="form-error"> · Contacta con administración para revisar este producto</strong>}</span>
+            <input aria-label={`Cantidad de ${item.name}`} type="number" min="0" max={maximum} value={quantity} disabled={maximum === 0 && quantity === 0} onChange={(event) => changeMenuQuantity(item.id, Number(event.target.value))} />
+          </div>;
+        })}
+      </div>
       {error && <div className="form-error form-span" role="alert">{error}</div>}
       <div className="modal-actions form-span">
         <button type="button" className="button button-quiet" onClick={onClose}>Cancelar</button>
         <button
             type="submit"
             className="button button-primary"
-            disabled={busy || (
+            disabled={busy || menuLoading || Boolean(menuError) || (
               form.type === 'Mesa' &&
               (availabilityLoading || Boolean(availabilityError) || !selectedTable)
             )}

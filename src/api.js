@@ -19,7 +19,10 @@ export const api = {
   login: (value) => request('/auth/login', { method: 'POST', body: JSON.stringify(value) }),
   logout: () => request('/auth/logout', { method: 'POST' }),
   changePassword: (value) => request('/auth/password', { method: 'PATCH', body: JSON.stringify(value) }),
-  catalog: () => request('/catalog'),
+  catalog: (date) => request(`/catalog${date ? `?date=${encodeURIComponent(date)}` : ''}`),
+  saveDailyLimit: (id, date, limit) => request(`/catalog/${id}/daily-limit`, {
+    method: 'PUT', body: JSON.stringify({ date, limit }),
+  }),
   saveCatalogItem: (value) => {
     const path = value.id ? `/catalog/${value.id}` : '/catalog';
 
@@ -32,6 +35,10 @@ export const api = {
   users: () => request('/users'),
   createUser: (value) => request('/users', { method: 'POST', body: JSON.stringify(value) }),
   setUserActive: (id, active) => request(`/users/${id}/active`, { method: 'PATCH', body: JSON.stringify({ active }) }),
+  setUserArea: (id, area) => request(`/users/${id}/area`, { method: 'PATCH', body: JSON.stringify({ area }) }),
+  reassignTask: (id, userId) => request(`/tasks/${id}/assignee`, { method: 'PATCH', body: JSON.stringify({ userId }) }),
+  requestTaskCompletion: (id) => request(`/tasks/${id}/request-completion`, { method: 'PATCH' }),
+  reviewTaskCompletion: (id, approved) => request(`/tasks/${id}/review-completion`, { method: 'PATCH', body: JSON.stringify({ approved }) }),
   reservations: () => request('/reservations'),
 
   reservationAvailability: (date, time, reservationId) => {
@@ -54,7 +61,11 @@ export const api = {
       body: JSON.stringify(value),
     });
   },
-  cancelReservation: (id) => request(`/reservations/${id}`, { method: 'DELETE' }),
+  cancellationRequests: () => request('/cancellation-requests'),
+  requestCancellation: (id) => request(`/reservations/${id}/cancellation-request`, { method: 'POST' }),
+  approveCancellation: (id, value) => request(`/cancellation-requests/${id}/approve`, {
+    method: 'POST', body: JSON.stringify(value),
+  }),
   saveTask: (value) => {
     const path = value.id ? `/tasks/${value.id}` : '/tasks';
 

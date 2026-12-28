@@ -5,7 +5,7 @@ Aplicación React y Express para gestionar reservas de mesas y del salón de eve
 ## Estructura
 
 ```text
-APP WEB/
+ACA-GastroGest/
 ├── backend/
 │   ├── package.json
 │   ├── .env.example
@@ -13,13 +13,10 @@ APP WEB/
 │       ├── app.js
 │       ├── server.js
 │       ├── config/
-│       ├── controllers/
 │       ├── database/
 │       ├── middleware/
-│       ├── models/
 │       ├── routes/
 │       ├── services/
-│       └── validators/
 ├── public/
 │   └── index.html
 ├── src/
@@ -30,7 +27,8 @@ APP WEB/
 │   │   ├── dashboard/
 │   │   ├── menu/
 │   │   ├── reservations/
-│   │   └── tasks/
+│   │   ├── tasks/
+│   │   └── users/
 │   ├── api.js            # cliente de la API local
 │   ├── styles/
 │   ├── App.js
@@ -45,10 +43,10 @@ APP WEB/
 3. En `backend`, ejecuta `npm run dev`.
 4. En otra terminal, desde la raíz del proyecto, ejecuta `npm install` y `npm start`.
 
-La interfaz usa `/api` mediante el proxy de React hacia `http://localhost:4000`. Las reservas y tareas permanecen en MySQL al recargar la página. La contraseña local se guarda en `backend/.env`, excluido de Git. El catálogo del menú permanece estático.
+La interfaz usa `/api` mediante el proxy de React hacia `http://localhost:4000`. Las reservas, tareas, productos del catálogo y cupos diarios permanecen en MySQL al recargar la página. La contraseña local se guarda en `backend/.env`, excluido de Git. Para una base existente, aplica las migraciones pendientes en orden antes de iniciar el backend.
 
-No se incluyen productos, reservas, tareas ni otros datos de demostración.
+El esquema carga productos iniciales del catálogo. Administración configura sus cupos antes de admitir solicitudes anticipadas. No carga reservas ni tareas de demostración. Los empleados solo ven las tareas que tienen asignadas y las reservas relacionadas, incluidos sus productos solicitados. La finalización de una tarea requiere solicitud del empleado y revisión administrativa antes de completar la reserva.
 
 ## Modelo de datos
 
-El diseño de las cinco tablas, el diagrama entidad relación y la correspondencia con los requisitos están en [`docs/modelo_datos.md`](docs/modelo_datos.md). Las rutas y una prueba de integración local están documentadas en [`backend/README.md`](backend/README.md).
+El esquema vigente está en [`backend/src/database/schema.sql`](backend/src/database/schema.sql). El documento [`docs/modelo_datos.md`](docs/modelo_datos.md) conserva el diseño inicial; consulta las migraciones para los cambios posteriores. Las rutas y la prueba de integración local están documentadas en [`backend/README.md`](backend/README.md).
