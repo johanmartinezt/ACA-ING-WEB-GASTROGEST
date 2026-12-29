@@ -33,7 +33,7 @@ function Dashboard({ reservations, tasks, users, user, onNavigate, onRefresh, on
       </div>)}
     </section>}
     <section className="dashboard-grid">
-      <article className="panel reservations-panel"><div className="panel-heading"><div><h2>Reservas de la fecha</h2><p>Agenda para el día seleccionado</p></div><button className="text-button" onClick={() => onNavigate('reservas')}>Ver reservas <Icon name="arrow" size={16} /></button></div>
+      <article className="panel reservations-panel"><div className="panel-heading"><div><h2>Reservas de la fecha</h2><p>Agenda para el día seleccionado</p></div><button className="text-button" onClick={() => onNavigate('tareas')}>Ver reservas <Icon name="arrow" size={16} /></button></div>
         {selectedReservations.length === 0 ? <EmptyState icon="calendar" title="No hay reservas para esta fecha" description="Las reservas de esta fecha aparecerán en la agenda." action={canCreateReservation && <button className="button button-secondary" onClick={onNewReservation}><Icon name="plus" size={16} />Crear reserva</button>} /> : <div className="agenda-list">{selectedReservations.slice(0, 5).map((item) => <ReservationRow key={item.id} item={item} />)}</div>}
       </article>
       {staff && <article className="panel tasks-panel"><div className="panel-heading"><div><h2>Preparativos</h2><p>Tareas que requieren seguimiento</p></div><button className="icon-button" aria-label="Crear tarea" onClick={() => onNavigate('tareas')}><Icon name="arrow" size={18} /></button></div>

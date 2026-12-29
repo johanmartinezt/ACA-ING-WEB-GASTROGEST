@@ -1,9 +1,14 @@
 async function request(path, options) {
-  const response = await fetch(`/api${path}`, {
-    ...options,
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
-  });
+  let response;
+  try {
+    response = await fetch(`/api${path}`, {
+      ...options,
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+    });
+  } catch {
+    throw new Error('No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.');
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     const error = new Error(body.error || 'No se pudo conectar con el servidor.');
@@ -15,6 +20,18 @@ async function request(path, options) {
 
 export const api = {
   me: () => request('/auth/me'),
+  notifications: () => request('/notifications'),
+  readNotification: (id) => request(`/notifications/${id}/read`, { method: 'PATCH' }),
+  changeRequests: () => request('/reservation-change-requests'),
+  requestReservationChange: (id, value) => request(`/reservations/${id}/change-requests`, {
+    method: 'POST', body: JSON.stringify(value),
+  }),
+  reviewReservationChange: (id, approved) => request(`/reservation-change-requests/${id}/review`, {
+    method: 'POST', body: JSON.stringify({ approved }),
+  }),
+  setReservationStatus: (id, status) => request(`/reservations/${id}/status`, {
+    method: 'PATCH', body: JSON.stringify({ status }),
+  }),
   updateProfile: (value) => request('/auth/profile', { method: 'PATCH', body: JSON.stringify(value) }),
   register: (value) => request('/auth/register', { method: 'POST', body: JSON.stringify(value) }),
   login: (value) => request('/auth/login', { method: 'POST', body: JSON.stringify(value) }),

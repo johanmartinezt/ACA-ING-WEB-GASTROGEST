@@ -18,12 +18,12 @@ async function validateSelection(connection, requested, date, reservationId, pre
   for (const row of [...requested].sort((a, b) => Number(a.itemId) - Number(b.itemId))) {
     const id = String(row.itemId);
     const quantity = Number(row.quantity);
-    if (!/^[1-9]\d*$/.test(id) || ids.has(id) || !Number.isInteger(quantity) || quantity < 1 || quantity > 1000) {
-      throw fail(400, 'Indica productos únicos y cantidades entre 1 y 1000.');
+    if (!/^[1-9]\d*$/.test(id) || ids.has(id) || !Number.isInteger(quantity) || quantity < 1 || quantity > 5) {
+      throw fail(400, 'Puedes pedir hasta 5 unidades de cada producto.');
     }
     ids.add(id);
     const [items] = await connection.execute(
-      'SELECT id, name, price, available, daily_limit FROM menu_items WHERE id=? FOR UPDATE', [id],
+      'SELECT id, category, name, price, available, daily_limit FROM menu_items WHERE id=? FOR UPDATE', [id],
     );
     const item = items[0];
     if (!item) throw fail(400, 'Uno de los productos ya no existe.');
@@ -49,7 +49,7 @@ async function validateSelection(connection, requested, date, reservationId, pre
     if (limit !== null && used + quantity > Number(limit)) {
       throw fail(409, `Se agotó el cupo de ${item.name} para ${date}.`);
     }
-    selected.push({ itemId: id, quantity,
+    selected.push({ itemId: id, category: item.category, quantity,
       name: prior?.name || item.name,
       price: prior ? prior.price : item.price });
   }

@@ -3,6 +3,7 @@ const pool = require('../database/pool');
 const { requireUser, requireRoles } = require('../middleware/auth');
 const { currentBusinessDateTime, isPastBusinessSchedule } = require('../config/business-time');
 const { recordMenuRelease } = require('../services/menu-history');
+const { notifyUser } = require('../services/notifications');
 
 const router = Router();
 const wrap = (handler) => (request, response, next) => Promise.resolve(handler(request, response)).catch(next);
@@ -113,6 +114,10 @@ router.post('/cancellation-requests/:id/approve', staff, wrap(async (request, re
       throw fail(409, 'La reserva ya no está activa.');
     }
     await connection.execute("UPDATE reservations SET status='Cancelada' WHERE id=?", [rows[0].reservation_id]);
+    await connection.execute("UPDATE reservation_change_requests SET status='Rechazada', reviewed_by=?, reviewed_at=NOW() WHERE reservation_id=? AND status='Pendiente'",
+      [request.user.id, rows[0].reservation_id]);
+    const [owner] = await connection.execute('SELECT customer_user_id FROM reservations WHERE id=?', [rows[0].reservation_id]);
+    await notifyUser(connection, owner[0]?.customer_user_id, rows[0].reservation_id, 'Cancelación aprobada', 'Tu reserva fue cancelada. Consulta el detalle para ver el estado actualizado.');
     await recordMenuRelease(connection, rows[0].reservation_id, request.user.id);
     await connection.execute(`
       UPDATE cancellation_requests SET status='Aprobada', reviewed_by=?, reviewed_at=NOW(),

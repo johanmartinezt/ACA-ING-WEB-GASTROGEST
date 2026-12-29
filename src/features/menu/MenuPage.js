@@ -97,7 +97,7 @@ function MenuPage({ user, reservations = [], onNavigate, onCatalogChanged }) {
           {item.price !== null && <strong className="catalog-price">{new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(item.price)}</strong>}
         </div>
         <span className={`catalog-availability ${item.available ? 'available' : ''}`}>{!item.available ? 'No disponible' : item.effectiveLimit === null ? 'Sin pedido anticipado' : `${item.remaining} de ${item.effectiveLimit} disponibles`}</span>
-        {canManage && (!item.available || item.effectiveLimit === null) && affected > 0 && <div className="form-error" role="alert">{affected} reservas vigentes solicitaron este producto. <button type="button" className="text-button" onClick={() => onNavigate('reservas')}>Revisar reservas</button></div>}
+        {canManage && (!item.available || item.effectiveLimit === null) && affected > 0 && <div className="form-error" role="alert">{affected} reservas vigentes solicitaron este producto. <button type="button" className="text-button" onClick={() => onNavigate('tareas')}>Revisar reservas</button></div>}
         {item.available && item.effectiveLimit !== null && item.remaining === 0 && <p>Agotado para la fecha seleccionada.</p>}
         {canManage && <div className="catalog-actions">
           <button className="button button-quiet" onClick={() => { setEditing({ ...item }); setError(''); }}>Editar</button>

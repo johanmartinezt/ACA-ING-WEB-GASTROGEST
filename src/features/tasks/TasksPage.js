@@ -1,104 +1,85 @@
 import React, { useState } from 'react';
 import Icon from '../../components/ui/Icon';
 import { PageHeading, EmptyState, StatusBadge, formatDate, Field, Modal } from '../../components/ui/Shared';
+import { CancellationApproval } from '../reservations/ReservationsPage';
+import { todayBusinessDate } from '../reservations/options';
 
-function TasksPage({ tasks, reservations, user, users, onRefresh, onNew, onEdit, onStatus, onDelete, onReassign, onRequestCompletion, onReviewCompletion, onReservationDetail }) {
+function TasksPage({ tasks, reservations, cancellationRequests = [], changeRequests = [], user, onRefresh, onNew, onNewReservation, onRequestCompletion, onReservationDetail, onConfirm, onMarkAbsent, onApproveCancellation, onReviewChange }) {
   const [filter, setFilter] = useState('Todas');
   const [responsible, setResponsible] = useState('');
-  const [assignmentError, setAssignmentError] = useState('');
+  const [reservationQuery, setReservationQuery] = useState('');
+  const [reservationStatus, setReservationStatus] = useState('Todos');
   const [refreshError, setRefreshError] = useState('');
   const manager = ['administrador', 'superadmin'].includes(user.role);
   const filtered = tasks.filter((task) =>
     (filter === 'Todas' || task.status === filter) &&
     task.responsible.toLowerCase().includes(responsible.trim().toLowerCase()));
-  const awaitingReview = tasks.filter((task) => task.completionRequested && task.status !== 'Completada');
-  const operationalTasks = tasks.filter((task) =>
-    ['cocina', 'servicio'].includes(task.taskKind) && task.reservationStatus === 'Confirmada')
-    .sort((first, second) => {
-      const a = reservations.find((item) => item.id === first.reservationId);
-      const b = reservations.find((item) => item.id === second.reservationId);
-      return `${a?.date || ''} ${a?.time || ''}`.localeCompare(`${b?.date || ''} ${b?.time || ''}`);
-    });
-  const unassigned = tasks.filter((task) => task.taskKind && !task.assignedUserId && task.status !== 'Completada' &&
-    reservations.some((reservation) => reservation.id === task.reservationId && reservation.status === 'Confirmada'));
-  const unassignedManual = tasks.filter((task) => !task.taskKind && !task.assignedUserId && task.status !== 'Completada' &&
-    reservations.some((reservation) => reservation.id === task.reservationId && ['Pendiente', 'Confirmada'].includes(reservation.status)));
-  const areasByKind = {
-    cocina: ['Cocina'], servicio: ['General', 'Servicio de mesa'],
-    decoracion: ['Decoración'], coordinacion: ['General'],
-  };
-
-  async function reassign(task, userId) {
-    if (!userId) return;
-    setAssignmentError(await onReassign(task.id, userId));
-  }
+  const visibleReservations = reservations.filter((reservation) =>
+    `${reservation.name} ${reservation.resource}`.toLowerCase().includes(reservationQuery.trim().toLowerCase()) &&
+    (reservationStatus === 'Todos' || reservation.status === reservationStatus));
+  const pendingCancellations = cancellationRequests.filter((request) => request.status === 'Pendiente');
+  const pendingChanges = changeRequests.filter((request) => request.status === 'Pendiente');
+  const clockParts = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+  const currentTime = `${clockParts.find((part) => part.type === 'hour').value}:${clockParts.find((part) => part.type === 'minute').value}`;
+  const today = todayBusinessDate();
   return <>
-    <PageHeading eyebrow="OPERACIÓN" title={manager ? 'Tareas' : 'Mis tareas'} description={manager ? 'Coordina los preparativos vinculados a cada reserva.' : 'Consulta tus tareas y solicita la revisión cuando termines.'} action={manager && <button className="button button-primary" onClick={onNew} disabled={!reservations.some((item) => item.status !== 'Cancelada' && item.status !== 'No asistió')}><Icon name="plus" size={18} />Nueva tarea</button>} />
+    <PageHeading eyebrow="OPERACIÓN" title={manager ? 'Reservas y tareas' : 'Mis tareas'} description={manager ? 'Revisa las solicitudes y coordina la atención de cada reserva.' : 'Consulta tus tareas y solicita la revisión cuando termines.'} action={manager && <div className="task-heading-actions">{user.role === 'superadmin' && <button className="button button-secondary" onClick={onNewReservation}><Icon name="plus" size={18} />Nueva reserva</button>}<button className="button button-primary" onClick={onNew} disabled={!reservations.some((item) => item.status !== 'Cancelada' && item.status !== 'No asistió')}><Icon name="plus" size={18} />Nueva tarea</button></div>} />
     <div className="filter-row"><button type="button" className="button button-quiet" onClick={() => onRefresh().then(() => setRefreshError('')).catch((issue) => setRefreshError(issue.message))}>Actualizar datos</button></div>
     {refreshError && <p className="form-error" role="alert">{refreshError}</p>}
-    {!manager && operationalTasks.length > 0 && <section className="panel table-panel">
-      <h2>Pedidos anticipados de mis reservas</h2>
-      {operationalTasks.map((task) => {
-        const reservation = reservations.find((item) => item.id === task.reservationId);
-        return <div className="filter-row" key={task.id}>
-          <span><strong>{formatDate(reservation?.date)} {reservation?.time} · {reservation?.name}</strong><br />{task.title}: {reservation?.menuItems?.length ? reservation.menuItems.map((item) => `${item.quantity} × ${item.name}`).join(', ') : 'El pedido se define en el establecimiento'}{reservation?.menuItems?.some((item) => item.reviewReason) && <strong className="form-error"> · Producto por revisar con administración</strong>}</span>
-          <button type="button" className="button button-quiet" onClick={() => onReservationDetail(task.reservationId)}>Ver reserva</button>
-        </div>;
-      })}
-    </section>}
-    {manager && awaitingReview.length > 0 && <section className="panel table-panel">
-      <h2>Finalizaciones por revisar · {awaitingReview.length}</h2>
-      {awaitingReview.map((task) => {
-        const reservation = reservations.find((item) => item.id === task.reservationId);
-        return <div className="filter-row" key={task.id}>
-          <span><strong>{task.title}</strong> · {reservation?.name || 'Reserva'} · {formatDate(reservation?.date)}</span>
-          <button type="button" className="button button-primary" onClick={() => onReviewCompletion(task.id, true)}>Confirmar tarea</button>
-          <button type="button" className="button button-quiet" onClick={() => onReviewCompletion(task.id, false)}>Devolver</button>
-        </div>;
-      })}
-    </section>}
-    {manager && unassigned.length > 0 && <section className="panel table-panel">
-      <h2>Reservas que requieren atención · {unassigned.length} tareas sin asignar</h2>
-      <p>Estas reservas tienen responsable operativo, pero les falta personal de un área obligatoria.</p>
-      {assignmentError && <p className="form-error" role="alert">{assignmentError}</p>}
-      {unassigned.map((task) => {
-        const reservation = reservations.find((item) => item.id === task.reservationId);
-        return <div className="filter-row" key={task.id}>
-          <strong>{reservation?.name || 'Reserva'} · {task.title} · Responsable operativo: {reservation?.ownerName || 'Sin asignar'}</strong>
-          <select aria-label={`Asignar ${task.title}`} value="" onChange={(event) => reassign(task, event.target.value)}>
-            <option value="">Asignar empleado</option>
-            {users.filter((employee) => employee.role === 'empleado' && employee.active && areasByKind[task.taskKind]?.includes(employee.area)).map((employee) => <option key={employee.id} value={employee.id}>{employee.name} · {employee.area}</option>)}
-          </select>
-        </div>;
-      })}
-    </section>}
-    {manager && unassignedManual.length > 0 && <section className="panel table-panel">
-      <h2>Tareas manuales sin empleado · {unassignedManual.length}</h2>
-      <p>Estas tareas anteriores guardaron un nombre, pero no una cuenta asignada. Asígnalas para que el empleado pueda verlas.</p>
-      {unassignedManual.map((task) => <div className="filter-row" key={task.id}>
-        <span><strong>{task.title}</strong> · {task.responsible}</span>
-        <button type="button" className="button button-quiet" onClick={() => onEdit(task)}>Asignar empleado</button>
-      </div>)}
-    </section>}
+    {pendingCancellations.length > 0 && <section className="panel task-board"><div className="panel-heading-inline"><h2>Cancelaciones por revisar</h2><span>{pendingCancellations.length} pendientes</span></div><div className="request-card-list">{pendingCancellations.map((request) => <article className="request-card" key={request.id}><CancellationApproval request={request} onApprove={onApproveCancellation} /></article>)}</div></section>}
+    {manager && pendingChanges.length > 0 && <section className="panel task-board"><div className="panel-heading-inline"><h2>Cambios solicitados</h2><span>{pendingChanges.length} pendientes</span></div><div className="request-card-list">{pendingChanges.map((request) => <ChangeReview key={request.id} request={request} onReview={onReviewChange} onReservationDetail={onReservationDetail} />)}</div></section>}
     {manager && !reservations.some((item) =>
   item.status !== 'Cancelada' && item.status !== 'No asistió') &&  <div className="inline-notice"><Icon name="calendar" size={18} />Para crear una tarea, primero registra una reserva activa.</div>}
-    <section className="panel task-board"><div className="filter-row task-filter"><div className="panel-heading-inline"><h2>Lista de tareas</h2><span>{filtered.length} en total</span></div><input aria-label="Filtrar por responsable" placeholder="Buscar responsable" value={responsible} onChange={(event) => setResponsible(event.target.value)} /><select aria-label="Filtrar tareas por estado" value={filter} onChange={(e) => setFilter(e.target.value)}><option>Todas</option><option>Pendiente</option><option>En proceso</option><option>Completada</option></select><button type="button" className="button button-quiet" onClick={() => { setFilter('Todas'); setResponsible(''); }}>Limpiar filtros</button></div>
+    {manager && <section className="panel task-board">
+      <div className="filter-row task-filter"><div className="panel-heading-inline"><h2>Reservas y preparación</h2><span>{visibleReservations.length} reservas</span></div><input aria-label="Buscar reserva" placeholder="Buscar cliente o espacio" value={reservationQuery} onChange={(event) => setReservationQuery(event.target.value)} /><select aria-label="Filtrar reservas por estado" value={reservationStatus} onChange={(event) => setReservationStatus(event.target.value)}>{['Todos', 'Pendiente', 'Confirmada', 'Completada', 'Cancelada', 'No asistió'].map((item) => <option key={item}>{item}</option>)}</select><button type="button" className="button button-quiet" onClick={() => { setReservationQuery(''); setReservationStatus('Todos'); }}>Limpiar filtros</button></div>
+      {visibleReservations.length ? <div className="task-reservation-grid">{visibleReservations.map((reservation) => {
+        const related = tasks.filter((task) => task.reservationId === reservation.id);
+        const done = related.filter((task) => task.status === 'Completada').length;
+        const missing = related.filter((task) => !task.assignedUserId && task.status !== 'Completada').length;
+        const review = related.filter((task) => task.completionRequested && task.status !== 'Completada').length;
+        const visitStarted = reservation.date < today || (reservation.date === today && reservation.time <= currentTime);
+        return <article className="task-reservation-card" key={reservation.id}>
+          <div className="detail-heading"><h3>{reservation.name}</h3><StatusBadge status={reservation.status} /></div>
+          <p>{formatDate(reservation.date)} · {reservation.time} · {reservation.resource}</p>
+          <div className="task-reservation-summary"><span>{done} de {related.length} tareas completadas</span>{missing > 0 && <strong>{missing} sin asignar</strong>}{review > 0 && <strong>{review} por revisar</strong>}</div>
+          <div className="task-heading-actions"><button type="button" className="button button-secondary" onClick={() => onReservationDetail(reservation.id)}>Ver tareas y responsables</button>{reservation.status === 'Pendiente' && <button type="button" className="button button-primary" onClick={() => onConfirm(reservation)}>Confirmar reserva</button>}{reservation.status === 'Confirmada' && visitStarted && <button type="button" className="button button-quiet" onClick={() => onMarkAbsent(reservation)}>Registrar inasistencia</button>}</div>
+        </article>;
+      })}</div> : <EmptyState icon="calendar" title="No encontramos reservas" description="Prueba cambiar la búsqueda." />}
+    </section>}
+    {!manager && <section className="panel task-board"><div className="filter-row task-filter"><div className="panel-heading-inline"><h2>Mis tareas asignadas</h2><span>{filtered.length} en total</span></div><input aria-label="Filtrar por responsable" placeholder="Buscar responsable" value={responsible} onChange={(event) => setResponsible(event.target.value)} /><select aria-label="Filtrar tareas por estado" value={filter} onChange={(e) => setFilter(e.target.value)}><option>Todas</option><option>Pendiente</option><option>En proceso</option><option>Completada</option></select><button type="button" className="button button-quiet" onClick={() => { setFilter('Todas'); setResponsible(''); }}>Limpiar filtros</button></div>
       {filtered.length === 0 ? <EmptyState icon="check" title={tasks.length ? 'No hay tareas con ese estado' : 'Aún no hay tareas'} description={tasks.length ? 'Elige otro estado para ver más resultados.' : 'Crea tareas asociadas a una reserva para coordinar su preparación.'} /> : <div className="task-list">{filtered.map((task) => {
         const reservation = reservations.find((item) => item.id === task.reservationId);
         return <article className="task-card" key={task.id}>
           <div className="task-card-title"><div><h3>{task.title}</h3><p>{reservation ? `${reservation.name} · ${reservation.type} · ${formatDate(reservation.date)} ${reservation.time}` : 'Reserva no disponible'}</p>{reservation && ['cocina', 'servicio'].includes(task.taskKind) && <p>Productos anticipados: {reservation.menuItems?.length ? reservation.menuItems.map((item) => `${item.quantity} × ${item.name}`).join(', ') : 'Se definen en el establecimiento'}</p>}{reservation?.menuItems?.some((item) => item.reviewReason) && <p className="form-error" role="alert">Producto no disponible: avisa a administración antes de prepararlo.</p>}{reservation && <button type="button" className="button button-quiet" onClick={() => onReservationDetail(reservation.id)}>Ver reserva</button>}</div></div>
           <div className="task-card-meta"><span><Icon name="users" size={15} />{task.responsible}</span><StatusBadge status={task.status} />
             {task.completionRequested && task.status !== 'Completada' && <span>En revisión</span>}
-            {!manager && task.status !== 'Completada' && !task.completionRequested && task.reservationStatus === 'Confirmada' && <label><input type="checkbox" checked={false} onChange={() => onRequestCompletion(task.id)} /> Solicitar finalización</label>}
-            {!manager && task.status === 'Completada' && <label><input type="checkbox" checked readOnly disabled /> Confirmada por administración</label>}
-            {manager && !task.taskKind && <select aria-label={`Estado de ${task.title}`} value={task.status} onChange={(event) => onStatus(task.id, event.target.value)}><option>Pendiente</option><option>En proceso</option><option>Completada</option></select>}
-            {manager && !task.taskKind && <><button className="icon-button small" aria-label="Editar tarea" onClick={() => onEdit(task)}><Icon name="edit" size={16} /></button><button className="icon-button small danger" aria-label="Eliminar tarea" onClick={() => onDelete(task.id)}><Icon name="trash" size={16} /></button></>}
-            {manager && task.taskKind && <select aria-label={`Reasignar ${task.title}`} value="" onChange={(event) => reassign(task, event.target.value)}><option value="">Reasignar</option>{users.filter((employee) => employee.role === 'empleado' && employee.active && areasByKind[task.taskKind]?.includes(employee.area)).map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}</select>}
+            {task.status !== 'Completada' && !task.completionRequested && task.reservationStatus === 'Confirmada' && <label><input type="checkbox" checked={false} onChange={() => onRequestCompletion(task.id)} /> Solicitar finalización</label>}
+            {task.status === 'Completada' && <label><input type="checkbox" checked readOnly disabled /> Confirmada por administración</label>}
           </div>
         </article>;
       })}</div>}
-    </section>
+    </section>}
   </>;
+}
+function ChangeReview({ request, onReview, onReservationDetail }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const proposed = request.proposedData;
+  const review = async (approved) => {
+    setBusy(true);
+    setError(await onReview(request.id, approved));
+    setBusy(false);
+  };
+  return <article className="request-card">
+    <div className="detail-heading"><h3>{request.customerName}</h3><StatusBadge status={request.status} /></div>
+    <p>Actual: {formatDate(request.currentDate)} · {request.currentTime}</p>
+    <p>Solicitado: {formatDate(proposed.date)} · {proposed.time} · {proposed.resource} · {proposed.guests} personas</p>
+    <p>Productos: {proposed.menuItems?.length ? proposed.menuItems.map((item) => `${item.quantity} × ${item.name}`).join(', ') : 'Sin pedido anticipado'}</p>
+    <p>Decoración: {proposed.decorations?.length ? proposed.decorations.join(', ') : 'Sin decoración adicional'}</p>
+    {proposed.notes && <p>Nota: {proposed.notes}</p>}
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <div className="task-heading-actions"><button type="button" className="button button-quiet" onClick={() => onReservationDetail(request.reservationId)}>Ver reserva actual</button><button type="button" className="button button-secondary" disabled={busy} onClick={() => review(false)}>Rechazar</button><button type="button" className="button button-primary" disabled={busy} onClick={() => review(true)}>Aprobar cambio</button></div>
+  </article>;
 }
 function TaskModal({ value, reservations, users, onClose, onSave }) {
   const [form, setForm] = useState({ ...value }); const [error, setError] = useState(''); const update = (key, val) => setForm((current) => ({ ...current, [key]: val }));

@@ -94,6 +94,14 @@ async function main() {
       email: `manager-${suffix}@example.test`, password: 'PruebaSegura123',
     });
     if (managerLogin.status !== 200) throw new Error('No se pudo iniciar sesión como administrador.');
+    const approveClientChange = async (id, value) => {
+      const requested = await call(`/reservations/${id}/change-requests`, 'POST', value, client.cookie);
+      if (requested.status !== 201) return requested;
+      const reviewed = await call(`/reservation-change-requests/${requested.body.id}/review`, 'POST',
+        { approved: true }, managerLogin.cookie);
+      if (reviewed.status !== 200) return reviewed;
+      return call(`/reservations/${id}`, 'GET', null, client.cookie);
+    };
 
     const staff = await call('/users', 'POST', {
       name: 'Empleado de prueba', email: `empleado-${suffix}@example.test`,
@@ -158,6 +166,54 @@ async function main() {
       if (booked.status !== 201) throw new Error(`Reserva con menú en ${table}: ${JSON.stringify(booked)}`);
       menuIds.push(booked.body.id);
     }
+    const extraPlates = {
+      ...menuReservation, date: dateAfter(testDate, 1), resource: 'Mesa 6',
+      menuItems: [{ itemId: item.body.id, quantity: 5 }],
+    };
+    const missingExplanation = await call('/reservations', 'POST', extraPlates, client.cookie);
+    if (missingExplanation.status !== 400 || !missingExplanation.body.error.includes('notas')) {
+      throw new Error('Se aceptaron platos adicionales sin explicación.');
+    }
+    const tooManyOfOneProduct = await call('/reservations', 'POST', {
+      ...extraPlates, notes: 'Algunos platos son para llevar.',
+      menuItems: [{ itemId: item.body.id, quantity: 6 }],
+    }, client.cookie);
+    if (tooManyOfOneProduct.status !== 400) {
+      throw new Error('Se aceptaron más de cinco unidades de un producto.');
+    }
+    const explainedPlates = await call('/reservations', 'POST', {
+      ...extraPlates, notes: 'Se solicitan porciones para invitados que llegarán después.',
+    }, client.cookie);
+    if (explainedPlates.status !== 201) throw new Error('Se rechazaron platos adicionales justificados.');
+    menuIds.push(explainedPlates.body.id);
+    const explainedDetail = await call(`/reservations/${explainedPlates.body.id}`, 'GET', null, client.cookie);
+    if (!explainedDetail.body.notes || explainedDetail.body.menuItems[0]?.quantity !== 5) {
+      throw new Error('La explicación o la cantidad de platos no quedaron guardadas.');
+    }
+    const extraCancellation = await call(
+      `/reservations/${explainedPlates.body.id}/cancellation-request`, 'POST', null, client.cookie,
+    );
+    if (extraCancellation.status !== 201) throw new Error('No se pudo liberar la reserva de platos adicionales.');
+    const extraReleased = await call(
+      `/cancellation-requests/${extraCancellation.body.id}/approve`, 'POST',
+      { penaltyAmount: 0, penaltyReason: 'Liberación de cupo tras verificar la justificación.' },
+      managerLogin.cookie,
+    );
+    if (extraReleased.status !== 200) throw new Error('No se liberó el cupo de platos adicionales.');
+    const drink = await call('/catalog', 'POST', {
+      category: 'Bebidas', name: `Bebida temporal ${suffix}`, description: 'Bebida fría',
+      ingredients: 'Fruta', flavorProfile: 'Fresco', price: 12000,
+      available: true, featured: false, dailyLimit: 5,
+    }, managerLogin.cookie);
+    if (drink.status !== 201) throw new Error('No se pudo preparar la bebida del smoke.');
+    catalogIds.push(drink.body.id);
+    const extraDrinks = await call('/reservations', 'POST', {
+      ...reservation, date: dateAfter(testDate, 1), resource: 'Mesa 6', time: '10:00',
+      menuItems: [{ itemId: drink.body.id, quantity: 5 }],
+    }, client.cookie);
+    if (extraDrinks.status !== 400 || !extraDrinks.body.error.includes('notas')) {
+      throw new Error('Se aceptaron bebidas adicionales sin explicación.');
+    }
     const fullMenu = await call(`/catalog?date=${testDate}`);
     if (fullMenu.body.find((entry) => entry.id === item.body.id)?.remaining !== 0) {
       throw new Error('Las cinco reservas no agotaron el cupo diario.');
@@ -218,21 +274,21 @@ async function main() {
     if (afterCancellation.body.find((entry) => entry.id === item.body.id)?.remaining !== 1) {
       throw new Error('La cancelación no liberó una unidad del cupo.');
     }
-    const movedMenu = await call(`/reservations/${menuIds[1]}`, 'PUT', {
+    const movedMenu = await approveClientChange(menuIds[1], {
       ...menuReservation, resource: 'Mesa 2', date: dateAfter(testDate, 1),
-    }, client.cookie);
+    });
     if (movedMenu.status !== 200) throw new Error('No se pudo mover una solicitud de menú a otra fecha.');
     const afterMove = await call(`/catalog?date=${testDate}`);
     if (afterMove.body.find((entry) => entry.id === item.body.id)?.remaining !== 2) {
       throw new Error('Cambiar la fecha no liberó el cupo original.');
     }
-    const restoredMenu = await call(`/reservations/${menuIds[1]}`, 'PUT', {
+    const restoredMenu = await approveClientChange(menuIds[1], {
       ...menuReservation, resource: 'Mesa 2',
-    }, client.cookie);
+    });
     if (restoredMenu.status !== 200) throw new Error('No se pudo restaurar la fecha de la solicitud.');
-    const changedQuantity = await call(`/reservations/${menuIds[1]}`, 'PUT', {
+    const changedQuantity = await approveClientChange(menuIds[1], {
       ...menuReservation, resource: 'Mesa 2', menuItems: [{ itemId: item.body.id, quantity: 2 }],
-    }, client.cookie);
+    });
     if (changedQuantity.status !== 200) throw new Error('No se pudo aumentar la cantidad solicitada.');
     const quantityHistory = await call(`/reservations/${menuIds[1]}`, 'GET', null, client.cookie);
     const changes = quantityHistory.body.menuHistory;
@@ -241,9 +297,9 @@ async function main() {
         changes[1]?.previousDate !== testDate || changes[1]?.newDate !== dateAfter(testDate, 1)) {
       throw new Error('El historial no conserva cambios de fecha y cantidad.');
     }
-    const restoredQuantity = await call(`/reservations/${menuIds[1]}`, 'PUT', {
+    const restoredQuantity = await approveClientChange(menuIds[1], {
       ...menuReservation, resource: 'Mesa 2',
-    }, client.cookie);
+    });
     if (restoredQuantity.status !== 200) throw new Error('No se pudo reducir la cantidad solicitada.');
     const created = await call('/reservations', 'POST', reservation, client.cookie);
     if (created.status !== 201) throw new Error(`Crear reserva: ${JSON.stringify(created)}`);
@@ -574,7 +630,7 @@ async function main() {
 
     const cancelledMenuByEdit = await call(`/reservations/${menuIds[2]}`, 'PUT', {
       ...menuReservation, resource: 'Mesa 3', status: 'Cancelada',
-    }, managerLogin.cookie);
+    }, adminLogin.cookie);
     if (cancelledMenuByEdit.status !== 409) {
       throw new Error('La edición directa permitió cancelar una reserva con menú.');
     }
@@ -599,9 +655,8 @@ async function main() {
       throw new Error('La aprobación no registró la liberación de productos.');
     }
 
-    const confirmedMenu = await call(`/reservations/${menuIds[1]}`, 'PUT', {
-      ...menuReservation, resource: 'Mesa 2', status: 'Confirmada',
-    }, managerLogin.cookie);
+    const confirmedMenu = await call(`/reservations/${menuIds[1]}/status`, 'PATCH',
+      { status: 'Confirmada' }, managerLogin.cookie);
     if (confirmedMenu.status !== 200) throw new Error('No se pudo confirmar una reserva con menú.');
     const menuTasks = await call('/tasks', 'GET', null, managerLogin.cookie);
     const kitchenTask = menuTasks.body.find((task) => task.reservationId === menuIds[1] && task.taskKind === 'cocina');
@@ -636,9 +691,9 @@ async function main() {
     if (unavailableRequest.status !== 409 || !unavailableRequest.body.error.includes('no está disponible')) {
       throw new Error('Un producto desactivado permitió una nueva solicitud.');
     }
-    const resolvedMenu = await call(`/reservations/${menuIds[1]}`, 'PUT', {
+    const resolvedMenu = await approveClientChange(menuIds[1], {
       ...menuReservation, resource: 'Mesa 2', status: 'Confirmada', menuItems: [],
-    }, managerLogin.cookie);
+    });
     if (resolvedMenu.status !== 200) throw new Error('No se pudo resolver la solicitud afectada.');
     const afterResolution = await call(`/reservations/${menuIds[1]}`, 'GET', null, managerLogin.cookie);
     if (afterResolution.body.menuItems.length !== 0 ||
@@ -695,6 +750,7 @@ async function main() {
       for (const id of [...ids, ...menuIds]) {
         await pool.execute('DELETE FROM tasks WHERE reservation_id=?', [id]);
         await pool.execute('DELETE FROM cancellation_requests WHERE reservation_id=?', [id]);
+        await pool.execute('DELETE FROM reservation_change_requests WHERE reservation_id=?', [id]);
         await pool.execute('DELETE FROM reservations WHERE id=?', [id]);
       }
       if (ids.length || menuIds.length) {

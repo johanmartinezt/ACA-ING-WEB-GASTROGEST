@@ -49,7 +49,11 @@ El gastrobar recibe reservas todos los días de 10:00 a 21:00, hora de Colombia.
 
 El esquema carga seis productos básicos y la migración 011 añade entradas, platos, bebidas y cócteles con ingredientes, precios y cupos iniciales. Las inserciones se pueden repetir sin modificar productos existentes. No se cargan reservas ni tareas de demostración. Los empleados solo ven las tareas que tienen asignadas y las reservas relacionadas, incluidos sus productos solicitados. La finalización de una tarea requiere solicitud del empleado y revisión administrativa antes de completar la reserva.
 
+En una reserva, las cantidades del menú se ajustan con botones y cada producto admite hasta cinco unidades. Si el total de platos principales o el total conjunto de bebidas y cócteles supera el número de personas más dos, la reserva requiere una nota. Las entradas no cuentan en esos límites. El menú permite filtrar por categoría; la API verifica las reglas al guardar.
+
 El cliente se registra con nombre, correo, teléfono y documento; dirección y fecha de nacimiento son opcionales. Mi cuenta permite editar datos personales. Cambiar el correo requiere confirmarlo e ingresar la contraseña actual. La recuperación y el cambio de contraseña con verificación por correo y los métodos de pago quedan para una versión posterior; no se almacenan datos de pago.
+
+El cliente consulta sus reservas en Mis reservas y solicita cualquier cambio desde allí. La reserva conserva sus datos hasta que administración apruebe la solicitud en Reservas y tareas. Administración confirma estados y revisa tareas sin editar fecha, mesa, decoración ni productos del cliente. El empleado ve sus tareas y las reservas asignadas. Una campanita muestra notificaciones personales sobre estados, cancelaciones y cambios aprobados o rechazados. En una base anterior, aplica las migraciones 012 y 013 antes de usar esta versión.
 
 ## Modelo de datos
 

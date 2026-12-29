@@ -9,8 +9,8 @@ const baseItems = [
 ];
 
 const navigationFor = (role) => {
-  const items = baseItems.filter((item) => role !== 'cliente' || item.id !== 'inicio');
-  if (role !== 'cliente') items.splice(2, 0, { id: 'tareas', label: 'Tareas', icon: 'check' });
+  const items = baseItems.filter((item) => role === 'cliente' ? item.id !== 'inicio' : item.id !== 'reservas');
+  if (role !== 'cliente') items.splice(1, 0, { id: 'tareas', label: 'Tareas', icon: 'check' });
   if (['administrador', 'superadmin'].includes(role)) items.push({ id: 'usuarios', label: 'Usuarios', icon: 'users' });
   return items;
 };

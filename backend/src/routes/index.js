@@ -8,7 +8,9 @@ const { selectOwner, syncAutomaticTasks } = require('../services/assignments');
 const { existingSelection, validateSelection, replaceSelection } = require('../services/menu-selection');
 const { recordMenuChanges, recordMenuRelease, getMenuHistory } = require('../services/menu-history');
 const { requireUser, requireRoles } = require('../middleware/auth');
+const { notifyUser } = require('../services/notifications');
 const { isWithinReservationHours } = require('../config/reservation-hours');
+const { reservationResponse } = require('../services/reservation-response');
 const {
   currentBusinessDateTime,
   isPastBusinessSchedule,
@@ -44,14 +46,16 @@ router.use('/catalog', catalogRoutes);
 router.use('/users', userRoutes);
 router.use(cancellationRoutes);
 router.use(requireUser);
+router.use(require('./notifications'));
 
 async function markExpiredReservations() {
   const { date, time } = currentBusinessDateTime();
-
-  await pool.execute(`
-    UPDATE reservations r
-    JOIN spaces s ON s.id = r.space_id
-    SET r.status='No asistió'
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [expired] = await connection.execute(`
+    SELECT r.id, r.customer_user_id
+    FROM reservations r JOIN spaces s ON s.id = r.space_id
     WHERE r.status='Pendiente'
       AND NOT EXISTS (
         SELECT 1 FROM cancellation_requests c
@@ -64,8 +68,22 @@ async function markExpiredReservations() {
         ) <= TIMESTAMP(?, ?))
         OR (s.type='Salón de eventos' AND
           TIMESTAMP(r.reservation_date, r.reservation_time) < TIMESTAMP(?, ?))
-      )
+      ) FOR UPDATE
   `, [date, time, date, time]);
+    for (const row of expired) {
+      await connection.execute("UPDATE reservations SET status='No asistió' WHERE id=?", [row.id]);
+      await connection.execute("UPDATE reservation_change_requests SET status='Rechazada', reviewed_at=NOW() WHERE reservation_id=? AND status='Pendiente'", [row.id]);
+      await recordMenuRelease(connection, row.id, null);
+      await notifyUser(connection, row.customer_user_id, row.id, 'Estado de tu reserva',
+        'Tu reserva figura como no asistida. Consulta el detalle para ver su estado.');
+    }
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 async function findReservations(user, id) {
@@ -654,12 +672,43 @@ async function writeReservation(req, res, editing) {
       existing ? String(existing.id) : null,
     );
     const priorMenu = await existingSelection(connection, existing?.id);
+    if (
+      existing &&
+      ['administrador', 'superadmin'].includes(req.user.role) &&
+      priorMenu.length > 0 &&
+      payload.menuItems !== undefined
+    ) {
+      const submittedMenu = payload.menuItems;
+
+      const sameSelection =
+        Array.isArray(submittedMenu) &&
+        submittedMenu.every((row) => row && typeof row === 'object') &&
+        new Set(submittedMenu.map((row) => String(row.itemId))).size === submittedMenu.length &&
+        submittedMenu.length === priorMenu.length &&
+        priorMenu.every((prior) =>
+          submittedMenu.some((row) =>
+            String(row.itemId) === String(prior.itemId) &&
+            Number(row.quantity) === Number(prior.quantity)
+          )
+        );
+
+      if (!sameSelection) {
+        throw fail(403, 'El personal no puede modificar los productos elegidos por el cliente.');
+      }
+    }
     const requestedMenu = payload.menuItems === undefined ? priorMenu : payload.menuItems;
     const activeMenu = !['Cancelada', 'No asistió'].includes(payload.status);
     const selectedMenu = activeMenu
       ? await validateSelection(connection, requestedMenu, payload.date, existing?.id,
         priorMenu, previousSchedule?.date)
       : null;
+    const plateCount = selectedMenu?.reduce((total, item) =>
+      total + (item.category === 'Platos' ? item.quantity : 0), 0) || 0;
+    const drinkCount = selectedMenu?.reduce((total, item) =>
+      total + (['Bebidas', 'Cócteles'].includes(item.category) ? item.quantity : 0), 0) || 0;
+    if ((plateCount > data.guests + 2 || drinkCount > data.guests + 2) && !data.notes.trim()) {
+      throw fail(400, 'Cuéntanos en las notas si este pedido es para compartir, para llevar o para alguien más.');
+    }
     if (!editing) {
       data.ownerUserId = await selectOwner(connection);
       if (!data.ownerUserId) throw fail(503, 'No hay un administrador activo para recibir la reserva.');
@@ -672,6 +721,9 @@ async function writeReservation(req, res, editing) {
       payload,
       data,
     );
+    if (existing && existing.status !== payload.status && existing.customer_user_id) {
+      await notifyUser(connection, existing.customer_user_id, id, 'Estado de tu reserva', `Tu reserva ahora está ${payload.status.toLowerCase()}.`);
+    }
     if (selectedMenu) {
       await recordMenuChanges(connection, id, priorMenu, selectedMenu,
         previousSchedule?.date, payload.date, req.user.id);
@@ -692,8 +744,21 @@ async function writeReservation(req, res, editing) {
       if (unfinished[0].total) throw fail(409, 'El administrador debe confirmar todas las tareas antes de completar la reserva.');
     }
 
-    await connection.commit();
-    res.status(editing ? 200 : 201).json({ id: String(id) });
+   const responseBody = reservationResponse(
+    id,
+    payload,
+    data,
+    selectedMenu,
+    priorMenu,
+  );
+
+  await connection.commit();
+
+  res
+    .status(editing ? 200 : 201)
+    .location(`/api/reservations/${id}`)
+    .json(responseBody);
+
   } catch (error) {
     await connection.rollback();
     throw error;
@@ -704,7 +769,143 @@ async function writeReservation(req, res, editing) {
 
 
 router.post('/reservations', requireRoles('cliente', 'superadmin'), wrap((req, res) => writeReservation(req, res, false)));
-router.put('/reservations/:id', requireRoles('cliente', 'administrador', 'superadmin'), wrap((req, res) => writeReservation(req, res, true)));
+router.put('/reservations/:id', requireRoles('superadmin'), wrap((req, res) => writeReservation(req, res, true)));
+router.get('/reservation-change-requests', requireRoles('cliente', 'administrador', 'superadmin'), wrap(async (req, res) => {
+  const client = req.user.role === 'cliente';
+  const [rows] = await pool.query(`SELECT c.id, c.reservation_id AS reservationId, c.status,
+    c.requested_at AS requestedAt, c.proposed_data AS proposedData,
+    r.customer_name AS customerName, r.reservation_date AS currentDate, r.reservation_time AS currentTime
+    FROM reservation_change_requests c JOIN reservations r ON r.id=c.reservation_id
+    ${client ? 'WHERE c.requested_by=?' : ''} ORDER BY c.id DESC`, client ? [req.user.id] : []);
+  res.json(rows.map((row) => ({ ...row, id: String(row.id), reservationId: String(row.reservationId),
+    currentDate: String(row.currentDate).slice(0, 10), currentTime: String(row.currentTime).slice(0, 5),
+    proposedData: typeof row.proposedData === 'string' ? JSON.parse(row.proposedData) : row.proposedData })));
+}));
+router.post('/reservations/:id/change-requests', requireRoles('cliente'), wrap(async (req, res) => {
+  if (!validId(req.params.id)) throw fail(400, 'Identificador inválido.');
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const existing = await loadReservationForEdit(req, connection);
+    const proposed = {
+      name: req.user.name, phone: req.user.phone, type: req.body?.type,
+      resource: req.body?.resource, date: req.body?.date, time: req.body?.time,
+      guests: req.body?.guests, decorations: req.body?.decorations,
+      notes: req.body?.notes, menuItems: req.body?.menuItems,
+      status: existing.status,
+    };
+    const previousSchedule = { date: String(existing.reservation_date).slice(0, 10),
+      time: String(existing.reservation_time).slice(0, 5), spaceId: String(existing.space_id), status: existing.status };
+    const data = await reservationInput(proposed, connection, previousSchedule, existing.id);
+    const priorMenu = await existingSelection(connection, existing.id);
+    const selectedMenu = await validateSelection(connection, proposed.menuItems || [], proposed.date,
+      existing.id, priorMenu, previousSchedule.date);
+    proposed.menuItems = selectedMenu.map((item) => ({ itemId: item.itemId, quantity: item.quantity, name: item.name }));
+    const plateCount = selectedMenu.reduce((total, item) => total + (item.category === 'Platos' ? item.quantity : 0), 0);
+    const drinkCount = selectedMenu.reduce((total, item) => total + (['Bebidas', 'Cócteles'].includes(item.category) ? item.quantity : 0), 0);
+    if ((plateCount > data.guests + 2 || drinkCount > data.guests + 2) && !data.notes) {
+      throw fail(400, 'Cuéntanos en las notas si este pedido es para compartir, para llevar o para alguien más.');
+    }
+    const [result] = await connection.execute(
+      'INSERT INTO reservation_change_requests (reservation_id, requested_by, proposed_data) VALUES (?, ?, ?)',
+      [existing.id, req.user.id, JSON.stringify(proposed)],
+    );
+    const [owners] = await connection.execute('SELECT owner_user_id FROM reservations WHERE id=?', [existing.id]);
+    await notifyUser(connection, owners[0]?.owner_user_id, existing.id, 'Cambio de reserva pendiente',
+      `${req.user.name} solicitó modificar su reserva. Revísala en Tareas.`);
+    await connection.commit();
+    res.status(201).json({ id: String(result.insertId), status: 'Pendiente' });
+  } catch (error) {
+    await connection.rollback();
+    if (error.code === 'ER_DUP_ENTRY') throw fail(409, 'Ya hay una solicitud de cambio pendiente para esta reserva.');
+    throw error;
+  } finally {
+    connection.release();
+  }
+}));
+router.post('/reservation-change-requests/:id/review', requireRoles('administrador', 'superadmin'), wrap(async (req, res) => {
+  if (!validId(req.params.id) || typeof req.body?.approved !== 'boolean') throw fail(400, 'Revisión inválida.');
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [requests] = await connection.execute('SELECT * FROM reservation_change_requests WHERE id=? FOR UPDATE', [req.params.id]);
+    const change = requests[0];
+    if (!change) throw fail(404, 'Solicitud no encontrada.');
+    if (change.status !== 'Pendiente') throw fail(409, 'Esta solicitud ya fue revisada.');
+    const [rows] = await connection.execute('SELECT id, customer_user_id, space_id, status, reservation_date, reservation_time FROM reservations WHERE id=? FOR UPDATE', [change.reservation_id]);
+    const existing = rows[0];
+    if (!existing || !['Pendiente', 'Confirmada'].includes(existing.status)) throw fail(409, 'La reserva ya no admite cambios.');
+    if (req.body.approved) {
+      const proposed = typeof change.proposed_data === 'string' ? JSON.parse(change.proposed_data) : change.proposed_data;
+      proposed.status = existing.status;
+      const previousSchedule = { date: String(existing.reservation_date).slice(0, 10),
+        time: String(existing.reservation_time).slice(0, 5), spaceId: String(existing.space_id), status: existing.status };
+      const data = await reservationInput(proposed, connection, previousSchedule, existing.id);
+      const priorMenu = await existingSelection(connection, existing.id);
+      const selectedMenu = await validateSelection(connection, proposed.menuItems || [], proposed.date,
+        existing.id, priorMenu, previousSchedule.date);
+      const id = await saveReservationRecord(req, connection, true, existing, proposed, data);
+      await recordMenuChanges(connection, id, priorMenu, selectedMenu, previousSchedule.date, proposed.date, change.requested_by);
+      await replaceSelection(connection, id, selectedMenu);
+      if (existing.status === 'Confirmada') await syncAutomaticTasks(connection, id, proposed.type, data.guests, data.decorationIds.length);
+    }
+    const status = req.body.approved ? 'Aprobada' : 'Rechazada';
+    await connection.execute('UPDATE reservation_change_requests SET status=?, reviewed_by=?, reviewed_at=NOW() WHERE id=?',
+      [status, req.user.id, change.id]);
+    await notifyUser(connection, existing.customer_user_id, existing.id,
+      req.body.approved ? 'Cambio de reserva aprobado' : 'Cambio de reserva no aprobado',
+      req.body.approved ? 'Actualizamos tu reserva con los cambios que solicitaste.' : 'Tu reserva mantiene los datos anteriores. Puedes consultar el detalle y contactar al gastrobar.');
+    await connection.commit();
+    res.json({ id: String(change.id), status });
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}));
+router.patch('/reservations/:id/status', requireRoles('administrador', 'superadmin'), wrap(async (req, res) => {
+  if (!validId(req.params.id)) throw fail(400, 'Identificador inválido.');
+  const nextStatus = req.body?.status;
+  if (!['Confirmada', 'Completada', 'No asistió'].includes(nextStatus)) throw fail(400, 'Selecciona un estado válido.');
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.execute(`SELECT r.id, r.status, r.reservation_date, r.reservation_time,
+      r.customer_user_id, r.guests, s.type FROM reservations r JOIN spaces s ON s.id=r.space_id
+      WHERE r.id=? FOR UPDATE`, [req.params.id]);
+    const existing = rows[0];
+    if (!existing) throw fail(404, 'Reserva no encontrada.');
+    validateReservationStatus(existing, nextStatus, req.user.role);
+    if ((nextStatus === 'Confirmada' && existing.status !== 'Pendiente') ||
+        (nextStatus === 'No asistió' && !['Pendiente', 'Confirmada'].includes(existing.status))) {
+      throw fail(409, 'Este cambio de estado no corresponde al estado actual de la reserva.');
+    }
+    if (nextStatus === 'Completada') {
+      const [unfinished] = await connection.execute(`SELECT COUNT(*) AS total FROM tasks WHERE reservation_id=?
+        AND (status<>'Completada' OR (task_kind IS NOT NULL AND assigned_user_id IS NULL))`, [existing.id]);
+      if (unfinished[0].total) throw fail(409, 'Confirma todas las tareas antes de completar la reserva.');
+    }
+    await connection.execute('UPDATE reservations SET status=? WHERE id=?', [nextStatus, existing.id]);
+    if (['Completada', 'No asistió'].includes(nextStatus)) {
+      await connection.execute("UPDATE reservation_change_requests SET status='Rechazada', reviewed_by=?, reviewed_at=NOW() WHERE reservation_id=? AND status='Pendiente'",
+        [req.user.id, existing.id]);
+    }
+    if (nextStatus === 'Confirmada') {
+      const [decorations] = await connection.execute('SELECT COUNT(*) AS total FROM reservation_decorations WHERE reservation_id=?', [existing.id]);
+      await syncAutomaticTasks(connection, existing.id, existing.type, existing.guests, decorations[0].total);
+    }
+    if (nextStatus === 'No asistió') await recordMenuRelease(connection, existing.id, req.user.id);
+    await notifyUser(connection, existing.customer_user_id, existing.id, 'Estado de tu reserva', `Tu reserva ahora está ${nextStatus.toLowerCase()}.`);
+    await connection.commit();
+    res.json({ id: String(existing.id), status: nextStatus });
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}));
 router.delete(
   '/reservations/:id',
   requireRoles('administrador', 'superadmin'),
