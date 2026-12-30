@@ -15,6 +15,19 @@ export const reservationTimeOptions = (type) => {
 
 const BUSINESS_TIME_ZONE = 'America/Bogota';
 
+export const currentBusinessTime = () => {
+  const timeParts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: BUSINESS_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date());
+  const hour = timeParts.find((part) => part.type === 'hour').value;
+  const minute = timeParts.find((part) => part.type === 'minute').value;
+
+  return `${hour}:${minute}`;
+};
+
 export const todayBusinessDate = () => {
   const dateParts = new Intl.DateTimeFormat('en-CA', {
     timeZone: BUSINESS_TIME_ZONE,

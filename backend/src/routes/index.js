@@ -631,6 +631,28 @@ async function saveReservationRecord(req, connection, editing, existing, payload
   return id;
 }
 
+function reservationSchedule(existing) {
+  if (!existing) return null;
+
+  return {
+    date: String(existing.reservation_date).slice(0, 10),
+    time: String(existing.reservation_time).slice(0, 5),
+    spaceId: String(existing.space_id),
+    status: existing.status,
+  };
+}
+
+function validateOrderNotes(menuItems, guests, notes) {
+  const plateCount = menuItems?.reduce((total, item) =>
+    total + (item.category === 'Platos' ? item.quantity : 0), 0) || 0;
+  const drinkCount = menuItems?.reduce((total, item) =>
+    total + (['Bebidas', 'Cócteles'].includes(item.category) ? item.quantity : 0), 0) || 0;
+
+  if ((plateCount > guests + 2 || drinkCount > guests + 2) && !notes.trim()) {
+    throw fail(400, 'Cuéntanos en las notas si este pedido es para compartir, para llevar o para alguien más.');
+  }
+}
+
 async function writeReservation(req, res, editing) {
   if (editing && !validId(req.params.id)) {
     throw fail(400, 'Identificador inválido.');
@@ -658,12 +680,7 @@ async function writeReservation(req, res, editing) {
 
     validateReservationStatus(existing, payload.status, req.user.role);
 
-    const previousSchedule = existing ? {
-      date: String(existing.reservation_date).slice(0, 10),
-      time: String(existing.reservation_time).slice(0, 5),
-      spaceId: String(existing.space_id),
-      status: existing.status,
-    } : null;
+    const previousSchedule = reservationSchedule(existing);
 
     const data = await reservationInput(
       payload,
@@ -702,13 +719,7 @@ async function writeReservation(req, res, editing) {
       ? await validateSelection(connection, requestedMenu, payload.date, existing?.id,
         priorMenu, previousSchedule?.date)
       : null;
-    const plateCount = selectedMenu?.reduce((total, item) =>
-      total + (item.category === 'Platos' ? item.quantity : 0), 0) || 0;
-    const drinkCount = selectedMenu?.reduce((total, item) =>
-      total + (['Bebidas', 'Cócteles'].includes(item.category) ? item.quantity : 0), 0) || 0;
-    if ((plateCount > data.guests + 2 || drinkCount > data.guests + 2) && !data.notes.trim()) {
-      throw fail(400, 'Cuéntanos en las notas si este pedido es para compartir, para llevar o para alguien más.');
-    }
+    validateOrderNotes(selectedMenu, data.guests, data.notes);
     if (!editing) {
       data.ownerUserId = await selectOwner(connection);
       if (!data.ownerUserId) throw fail(503, 'No hay un administrador activo para recibir la reserva.');
@@ -744,20 +755,14 @@ async function writeReservation(req, res, editing) {
       if (unfinished[0].total) throw fail(409, 'El administrador debe confirmar todas las tareas antes de completar la reserva.');
     }
 
-   const responseBody = reservationResponse(
-    id,
-    payload,
-    data,
-    selectedMenu,
-    priorMenu,
-  );
+    const responseBody = reservationResponse(id, payload, data, selectedMenu, priorMenu);
 
-  await connection.commit();
+    await connection.commit();
 
-  res
-    .status(editing ? 200 : 201)
-    .location(`/api/reservations/${id}`)
-    .json(responseBody);
+    res
+      .status(editing ? 200 : 201)
+      .location(`/api/reservations/${id}`)
+      .json(responseBody);
 
   } catch (error) {
     await connection.rollback();
@@ -794,18 +799,13 @@ router.post('/reservations/:id/change-requests', requireRoles('cliente'), wrap(a
       notes: req.body?.notes, menuItems: req.body?.menuItems,
       status: existing.status,
     };
-    const previousSchedule = { date: String(existing.reservation_date).slice(0, 10),
-      time: String(existing.reservation_time).slice(0, 5), spaceId: String(existing.space_id), status: existing.status };
+    const previousSchedule = reservationSchedule(existing);
     const data = await reservationInput(proposed, connection, previousSchedule, existing.id);
     const priorMenu = await existingSelection(connection, existing.id);
     const selectedMenu = await validateSelection(connection, proposed.menuItems || [], proposed.date,
       existing.id, priorMenu, previousSchedule.date);
     proposed.menuItems = selectedMenu.map((item) => ({ itemId: item.itemId, quantity: item.quantity, name: item.name }));
-    const plateCount = selectedMenu.reduce((total, item) => total + (item.category === 'Platos' ? item.quantity : 0), 0);
-    const drinkCount = selectedMenu.reduce((total, item) => total + (['Bebidas', 'Cócteles'].includes(item.category) ? item.quantity : 0), 0);
-    if ((plateCount > data.guests + 2 || drinkCount > data.guests + 2) && !data.notes) {
-      throw fail(400, 'Cuéntanos en las notas si este pedido es para compartir, para llevar o para alguien más.');
-    }
+    validateOrderNotes(selectedMenu, data.guests, data.notes);
     const [result] = await connection.execute(
       'INSERT INTO reservation_change_requests (reservation_id, requested_by, proposed_data) VALUES (?, ?, ?)',
       [existing.id, req.user.id, JSON.stringify(proposed)],
@@ -838,8 +838,7 @@ router.post('/reservation-change-requests/:id/review', requireRoles('administrad
     if (req.body.approved) {
       const proposed = typeof change.proposed_data === 'string' ? JSON.parse(change.proposed_data) : change.proposed_data;
       proposed.status = existing.status;
-      const previousSchedule = { date: String(existing.reservation_date).slice(0, 10),
-        time: String(existing.reservation_time).slice(0, 5), spaceId: String(existing.space_id), status: existing.status };
+      const previousSchedule = reservationSchedule(existing);
       const data = await reservationInput(proposed, connection, previousSchedule, existing.id);
       const priorMenu = await existingSelection(connection, existing.id);
       const selectedMenu = await validateSelection(connection, proposed.menuItems || [], proposed.date,

@@ -116,19 +116,19 @@ function App() {
   };
 
   const confirmReservation = async (item) => {
-  if (!['administrador', 'superadmin'].includes(user.role)) {
-    notify('No tienes permiso para confirmar reservas.');
-    return;
-  }
+    if (!['administrador', 'superadmin'].includes(user.role)) {
+      notify('No tienes permiso para confirmar reservas.');
+      return;
+    }
 
-  try {
-    await api.setReservationStatus(item.id, 'Confirmada');
-    await refresh();
-    notify('Reserva confirmada');
-  } catch (error) {
-    notify(error.message);
-  }
-};
+    try {
+      await api.setReservationStatus(item.id, 'Confirmada');
+      await refresh();
+      notify('Reserva confirmada');
+    } catch (error) {
+      notify(error.message);
+    }
+  };
 
   const markNoShow = async (item) => {
     try {
@@ -189,17 +189,6 @@ function App() {
     }
   };
 
-  const updateTaskStatus = async (id, status) => {
-    const task = tasks.find((item) => item.id === id);
-    if (!task) return;
-    try {
-      await api.saveTask({ ...task, status });
-      await refresh();
-    } catch (error) {
-      notify(error.message);
-    }
-  };
-
   const requestTaskCompletion = async (id) => {
     try {
       await api.requestTaskCompletion(id);
@@ -253,17 +242,29 @@ function App() {
     }
   };
 
+  const readNotification = async (notification) => {
+    try {
+      await api.readNotification(notification.id);
+      setNotifications((current) => current.map((item) => item.id === notification.id
+        ? { ...item, readAt: new Date().toISOString() }
+        : item));
+      if (notification.reservationId) setReservationDetailId(notification.reservationId);
+    } catch (error) {
+      notify(error.message);
+    }
+  };
+
   if (user === undefined) return <div className="loading-page">Cargando GastroGest...</div>;
   if (!user) return <AuthPage onAuthenticated={authenticated} />;
 
   return <div className="app-shell">
     <Sidebar activePage={activePage} tasks={tasks} user={user} mobileNavOpen={mobileNavOpen} onNavigate={goTo} onClose={() => setMobileNavOpen(false)} onLogout={logout} />
     <div className="main-column">
-      <Topbar activePage={activePage} user={user} notifications={notifications} onReadNotification={async (item) => { try { await api.readNotification(item.id); setNotifications((current) => current.map((entry) => entry.id === item.id ? { ...entry, readAt: new Date().toISOString() } : entry)); if (item.reservationId) setReservationDetailId(item.reservationId); } catch (error) { notify(error.message); } }} onOpenNav={() => setMobileNavOpen(true)} />
+      <Topbar activePage={activePage} user={user} notifications={notifications} onReadNotification={readNotification} onOpenNav={() => setMobileNavOpen(true)} />
       <main className="content-area">
         {activePage === 'inicio' && user.role !== 'cliente' && <Dashboard reservations={reservations} tasks={tasks} users={users} user={user} onNavigate={goTo} onRefresh={() => refresh()} onReservationDetail={setReservationDetailId} onNewReservation={() => setReservationModal(emptyReservation(user))} />}
         {activePage === 'reservas' && user.role === 'cliente' && <ReservationsPage reservations={reservations} cancellationRequests={cancellationRequests} changeRequests={changeRequests} onRefresh={() => refresh()} onNew={() => setReservationModal(emptyReservation(user))} onDetail={setReservationDetailId} onEdit={(item) => setReservationModal({ ...item })} onCancel={cancelReservation} />}
-        {activePage === 'tareas' && user.role !== 'cliente' && <TasksPage tasks={tasks} reservations={reservations} cancellationRequests={cancellationRequests} changeRequests={changeRequests} user={user} users={users} onRefresh={() => refresh()} onNew={() => setTaskModal({ title: '', assignedUserId: '', reservationId: '' })} onNewReservation={() => setReservationModal(emptyReservation(user))} onEdit={(item) => setTaskModal({ ...item })} onStatus={updateTaskStatus} onDelete={deleteTask} onReassign={reassignTask} onRequestCompletion={requestTaskCompletion} onReviewCompletion={reviewTaskCompletion} onReservationDetail={setReservationDetailId} onConfirm={confirmReservation} onMarkAbsent={markNoShow} onApproveCancellation={approveCancellation} onReviewChange={reviewChange} />}
+        {activePage === 'tareas' && user.role !== 'cliente' && <TasksPage tasks={tasks} reservations={reservations} cancellationRequests={cancellationRequests} changeRequests={changeRequests} user={user} onRefresh={() => refresh()} onNew={() => setTaskModal({ title: '', assignedUserId: '', reservationId: '' })} onNewReservation={() => setReservationModal(emptyReservation(user))} onRequestCompletion={requestTaskCompletion} onReservationDetail={setReservationDetailId} onConfirm={confirmReservation} onMarkAbsent={markNoShow} onApproveCancellation={approveCancellation} onReviewChange={reviewChange} />}
         {activePage === 'menu' && <MenuPage user={user} reservations={reservations} onNavigate={goTo} onCatalogChanged={() => refresh()} />}
         {activePage === 'cuenta' && <AccountPage user={user} onUpdated={(updated) => { setUser(updated); refresh(updated).catch((issue) => notify(issue.message)); }} />}
         {activePage === 'usuarios' && ['administrador', 'superadmin'].includes(user.role) && <UsersPage user={user} users={users} tasks={tasks} onRefresh={() => refresh(user)} />}
