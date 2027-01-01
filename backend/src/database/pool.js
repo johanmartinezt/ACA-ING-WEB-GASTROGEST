@@ -11,7 +11,7 @@ const pool = mysql.createPool({
   allowPublicKeyRetrieval: isLocal,
   dateStrings: true,
   waitForConnections: true,
-  connectionLimit: 5,
+  connectionLimit: 2,
 });
 
 module.exports = pool;
